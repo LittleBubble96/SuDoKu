@@ -1,0 +1,12 @@
+{
+  "width": 85,
+  "height": 83,
+  "sourceCrop": {
+    "left": 171,
+    "top": 149,
+    "width": 908,
+    "height": 855
+  },
+  "format": "Pure-white RGB with approved source alpha; single sprite; FullRect; PPU100; no mipmaps; NPOT none; uncompressed",
+  "resource": "Sudoku_icon_all_notes"
+}

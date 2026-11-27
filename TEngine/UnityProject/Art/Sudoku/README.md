@@ -42,6 +42,7 @@
 | icon_undo.png | 撤销 | 85×94 | — | 85×94 |
 | icon_erase.png | 擦除 | 87×85 | — | 87×85 |
 | icon_notes.png | 笔记 | 85×83 | — | 85×83 |
+| icon_all_notes.png | 一键笔记（笔尖 All，主题换色） | 85×83 | 无 | 85×83 |
 | icon_hint.png | 提示 | 110×114 | — | 110×114 |
 | icon_sign_in.png | 签到 | 78×86 | — | 78×86 |
 | icon_daily_challenge.png | 每日挑战 | 170×178 | — | 170×178 |

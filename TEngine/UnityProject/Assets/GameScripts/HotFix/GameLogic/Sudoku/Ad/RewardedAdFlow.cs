@@ -24,7 +24,7 @@ namespace GameLogic
         public bool IsBusy => _request != null;
         public string LastRewardRequestId { get; private set; }
         private string Placement => _adId == AdIds.Tip ? "hint" : _adId == AdIds.DailySignIn ? "sign_in" :
-            _adId == AdIds.DailyTask ? "daily_task" : "settlement";
+            _adId == AdIds.DailyTask ? "daily_task" : _adId == AdIds.Revive ? "revive" : _adId == AdIds.AllNotes ? "all_notes" : "settlement";
         private static double Now => (double)Stopwatch.GetTimestamp() / Stopwatch.Frequency;
         private sealed class Request
         {

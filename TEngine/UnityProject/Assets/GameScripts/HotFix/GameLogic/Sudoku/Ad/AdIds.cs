@@ -14,5 +14,9 @@
         public const string DailyTask = "adunit-23f10799d0ea66f8";
         public const string Tip = "adunit-243908169c865475";
         public const string Settlement = "adunit-f7329c15026ba366";
+        // Fill in this project's rewarded video ad unit ID to enable revival.
+        public const string Revive = "";
+        // Fill in a dedicated rewarded video ad unit ID to enable all notes.
+        public const string AllNotes = "";
     }
 }

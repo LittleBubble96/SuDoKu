@@ -77,8 +77,9 @@ namespace SudokuEditor
             game.EnterDigit(cell, solution[cell], false);
             await UniTask.Delay(30, ignoreTimeScale: true, cancellationToken: token);
             game.Undo();
+            Require(game.Session.Value(cell) == solution[cell], "undo preserves correct placement");
+            await UniTask.Delay(2000, ignoreTimeScale: true, cancellationToken: token);
             AssertRestored(ui);
-            Require(game.Session.Value(cell) == 0, "undo cancels invalidated region wave");
 
             cell = Prepare(ui, game, all, out solution);
             game.EnterDigit(cell, solution[cell], false);

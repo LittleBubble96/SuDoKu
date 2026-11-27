@@ -1301,5 +1301,18 @@
     "recommendedHeight": 124,
     "source": "Art/Sudoku/PlayIconReview_2026-11-07/icon_play.png",
     "path": "Assets/AssetRaw/UIRaw/Atlas/Sudoku/icon_play.png"
-}
+},
+    {
+        "name": "icon_all_notes",
+        "width": 85,
+        "height": 83,
+        "left": 0,
+        "bottom": 0,
+        "right": 0,
+        "top": 0,
+        "tint": true,
+        "recommendedWidth": 85,
+        "recommendedHeight": 83,
+        "source": "builtin-imagegen-approved"
+    }
 ]

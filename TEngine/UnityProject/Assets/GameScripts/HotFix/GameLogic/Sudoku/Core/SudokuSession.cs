@@ -51,10 +51,12 @@ namespace GameLogic.Sudoku
         public int RemainingCount(int digit)
         {
             int remaining = 9;
-            for (int i = 0; i < 81; i++) if (_board[i] == digit) remaining--;
+            for (int i = 0; i < 81; i++) if (_board[i] == digit && IsCorrect(i, digit)) remaining--;
             return Math.Max(0, remaining);
         }
         public bool IsCorrect(int index, int digit) => _solution[index] == digit;
+        public bool IsLocked(int index) => HasLevel && index >= 0 && index < 81 &&
+            _board[index] != 0 && _board[index] == _solution[index];
         public bool HasConflict(int index) => SudokuBoard.HasConflict(_board, index);
         public SudokuCompletedRegion CompletedRegions(int index) => SudokuCompletion.GetCompletedRegions(_board, _solution, index);
 
@@ -99,7 +101,7 @@ namespace GameLogic.Sudoku
 
         public bool SetDigit(int index, int digit, bool noteMode = false)
         {
-            if (!HasLevel || index < 0 || index >= 81 || digit < 0 || digit > 9 || IsGiven(index) || IsComplete) return false;
+            if (!HasLevel || index < 0 || index >= 81 || digit < 0 || digit > 9 || IsLocked(index) || IsComplete) return false;
             if (noteMode && digit != 0)
             {
                 if (_board[index] != 0) return false;
@@ -111,9 +113,39 @@ namespace GameLogic.Sudoku
             RememberUndo();
             _board[index] = (byte)digit; _notes[index] = 0;
             if (digit != 0) foreach (int peer in SudokuBoard.Peers[index]) _notes[peer] &= ~(1 << digit);
+            if (digit != 0 && IsCorrect(index, digit))
+            {
+                // A correct placement stays fixed in every older undo snapshot.
+                foreach (var state in _undo)
+                {
+                    state.Board[index] = (byte)digit; state.Notes[index] = 0;
+                    foreach (int peer in SudokuBoard.Peers[index]) state.Notes[peer] &= ~(1 << digit);
+                }
+                DiscardUnchangedUndoStates();
+            }
             for (int i = 0; i < 81; i++) if (_board[i] != _solution[i]) return true;
             IsComplete = true;
             if (_countsForUnlock) _completed[(int)Difficulty].Add(LevelIndex);
+            return true;
+        }
+
+        public bool CanFillAllNotes
+        {
+            get
+            {
+                if (!HasLevel || IsComplete) return false;
+                for (int i = 0; i < 81; i++)
+                    if (_notes[i] != SudokuBoard.Candidates(_board, i)) return true;
+                return false;
+            }
+        }
+
+        public bool FillAllNotes()
+        {
+            if (!CanFillAllNotes) return false;
+            RememberUndo();
+            // Recalculate from the visible board, without consulting the solution.
+            for (int i = 0; i < 81; i++) _notes[i] = SudokuBoard.Candidates(_board, i);
             return true;
         }
 
@@ -129,6 +161,19 @@ namespace GameLogic.Sudoku
             _undo.Add(new UndoState { Board = (byte[])_board.Clone(), Notes = (int[])_notes.Clone() });
         }
 
+        private void DiscardUnchangedUndoStates()
+        {
+            while (_undo.Count > 0)
+            {
+                var state = _undo[_undo.Count - 1];
+                bool changed = false;
+                for (int i = 0; i < 81; i++)
+                    if (state.Board[i] != _board[i] || state.Notes[i] != _notes[i]) { changed = true; break; }
+                if (changed) return;
+                _undo.RemoveAt(_undo.Count - 1);
+            }
+        }
+
         public bool Undo()
         {
             if (!CanUndo) return false;
@@ -136,6 +181,7 @@ namespace GameLogic.Sudoku
             _undo.RemoveAt(_undo.Count - 1);
             _board = state.Board;
             Array.Copy(state.Notes, _notes, 81);
+            DiscardUnchangedUndoStates();
             return true;
         }
 

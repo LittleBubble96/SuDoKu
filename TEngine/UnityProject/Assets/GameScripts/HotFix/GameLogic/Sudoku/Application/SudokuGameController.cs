@@ -29,6 +29,8 @@ namespace GameLogic.Sudoku
             SettlementReward != null && !SettlementReward.IsClaimed;
         public string RoundId { get; private set; }
         public int MistakeCount => _mistakeCount;
+        public int MistakeLimit => Session.Difficulty <= SudokuDifficulty.Intermediate ? 3 : 4;
+        public bool IsAwaitingRevive => _hasActiveGame && !Session.IsComplete && _mistakeCount >= MistakeLimit;
         public int HintCount => _hintCount;
         public SudokuSession Session { get; private set; }
         public SudokuTrophyManager Trophies { get; }
@@ -44,7 +46,7 @@ namespace GameLogic.Sudoku
         public bool IsSuspended { get; private set; }
         public bool IsAdShowing { get; private set; }
         public bool IsWindowActive { get; private set; } = true;
-        public bool CanInteract => _hasActiveGame && IsWindowActive && !IsPaused && !IsSuspended && !IsAdShowing && !Session.IsComplete;
+        public bool CanInteract => _hasActiveGame && IsWindowActive && !IsPaused && !IsSuspended && !IsAdShowing && !Session.IsComplete && !IsAwaitingRevive;
         public GamePropData Props { get; }
         public bool IsDaily { get; private set; }
         public DateTime DailyDate { get; private set; }
@@ -238,7 +240,7 @@ namespace GameLogic.Sudoku
             SelectedCell = saved.selectedCell >= 0 && saved.selectedCell < 81 ? saved.selectedCell : -1;
             NoteMode = saved.noteMode;
             _statisticsCounted = saved.statisticsCounted; _hadMistake = saved.hadMistake;
-            _mistakeCount = Math.Max(saved.hadMistake ? 1 : 0, saved.mistakeCount);
+            _mistakeCount = Math.Min(MistakeLimit, Math.Max(saved.hadMistake ? 1 : 0, saved.mistakeCount));
             _hintCount = Math.Max(0, saved.hintCount); _completionProcessed = saved.completionProcessed;
         }
 
@@ -275,9 +277,10 @@ namespace GameLogic.Sudoku
         {
             if (!_hasActiveGame || IsDaily && Session.IsComplete) return;
             _data.settlement = null;
-            if (_statisticsCounted && !Session.IsComplete)
+            if (!Session.IsComplete)
             {
-                ReportAbandon(Session.Capture(), IsDaily, IsDaily ? SudokuDailyRules.DateKey(DailyDate) : null, "restart");
+                if (_statisticsCounted)
+                    ReportAbandon(Session.Capture(), IsDaily, IsDaily ? SudokuDailyRules.DateKey(DailyDate) : null, "restart");
                 Statistics.Abandon(Session.Difficulty);
             }
             Session.Restart(); LevelRevision++; ResetPlayState(); BeginStatistics();
@@ -289,6 +292,7 @@ namespace GameLogic.Sudoku
         {
             if (!CanInteract) return false;
             if (cell < 0 || cell >= 81 || Session.IsGiven(cell)) { SetMessage("请选择一个可填写的空格。"); return false; }
+            if (Session.IsLocked(cell)) return false;
             int d = (int)Session.Difficulty;
             bool nextWasLocked = d < 5 && !Session.IsUnlocked((SudokuDifficulty)(d + 1));
             var completedBefore = Session.CompletedRegions(cell);
@@ -305,6 +309,16 @@ namespace GameLogic.Sudoku
             }
             else SetMessage(Session.HasConflict(cell) ? "红色数字与同行、同列或同宫数字重复。" : notes ? "笔记模式：再次输入相同数字可取消标记。" : "");
             NotifyRegionsCompleted(cell, newlyCompleted);
+            return true;
+        }
+
+        // Call only after revival succeeds. The revision rejects callbacks from an older round.
+        public bool TryRevive(int expectedRevision)
+        {
+            if (expectedRevision != LevelRevision || !IsAwaitingRevive) return false;
+            _mistakeCount--;
+            SaveGameProgress();
+            SetMessage("");
             return true;
         }
 
@@ -332,7 +346,7 @@ namespace GameLogic.Sudoku
         }
         public void TogglePause()
         {
-            if (!IsWindowActive || IsAdShowing || Session.IsComplete) return;
+            if (!IsWindowActive || IsAdShowing || Session.IsComplete || IsAwaitingRevive) return;
             IsPaused = !IsPaused; SaveGameProgress(); GameEvent.Send(EventDefine.SudokuStateChanged);
         }
         public void SetSuspended(bool suspended)
@@ -362,6 +376,16 @@ namespace GameLogic.Sudoku
                 if (_statisticsCounted) Statistics.AddTime(Session.Difficulty, seconds);
             }
         }
+        public bool CanFillAllNotes => CanInteract && Session.CanFillAllNotes;
+
+        public bool TryFillAllNotes(bool adRewarded, int expectedRevision)
+        {
+            if (!adRewarded || expectedRevision != LevelRevision || !CanInteract || !Session.FillAllNotes()) return false;
+            SaveGameProgress();
+            SetMessage("");
+            return true;
+        }
+
         public bool TryUseHint(bool adRewarded, int expectedRevision)
         {
             if (!CanInteract || expectedRevision != LevelRevision) return false;

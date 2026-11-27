@@ -41,7 +41,7 @@ namespace GameLogic
             _backgroundColor.SetRole(index == selected ? SudokuThemeRole.Selected :
                 settings.highlightSameNumber && selectedValue != 0 && value == selectedValue ? SudokuThemeRole.Matching :
                 settings.highlightRelated && related ? SudokuThemeRole.RelatedCell : SudokuThemeRole.Surface);
-            _valueColor.SetRole(session.HasConflict(index) ? SudokuThemeRole.Error : session.IsGiven(index) ? SudokuThemeRole.Text : SudokuThemeRole.Accent);
+            _valueColor.SetRole(value != 0 && !session.IsCorrect(index, value) ? SudokuThemeRole.Error : session.IsGiven(index) ? SudokuThemeRole.Text : SudokuThemeRole.Accent);
             _value.text = value == 0 ? "" : value.ToString();
             RefreshNotes(value == 0 ? session.Notes(index) : 0, settings.highlightSameNote ? selectedValue : 0, settings.textSize);
             _button.Interactable = canInteract;

@@ -134,8 +134,10 @@ namespace SudokuEditor
                     SudokuSettingsManager.SetHighlightRelated(true);
                     int remaining = session.RemainingCount(digit);
                     game.EnterDigit(empty, digit, false);
-                    Require(session.RemainingCount(digit) == remaining - 1, "remaining count updates after input");
-                    game.Undo(); Require(session.RemainingCount(digit) == remaining, "remaining count restores after undo");
+                    int expectedRemaining = remaining - (session.IsCorrect(empty, digit) ? 1 : 0);
+                    Require(session.RemainingCount(digit) == expectedRemaining, "only correct input consumes remaining count");
+                    game.Undo();
+                    Require(session.RemainingCount(digit) == expectedRemaining, "undo preserves correct placements and count");
                     SudokuSettingsManager.SetShowRemainingCount(true);
                     Require(ui.FindChild("Panel/Layout/Bottom/Layout/Num1/m_remaining") == null, "optional count node is not generated");
                     for (int i = 0; i < 81; i++) if (!session.IsGiven(i) && solution[i] == 1) game.EnterDigit(i, 1, false);

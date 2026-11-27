@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Cysharp.Threading.Tasks;
+using DG.Tweening;
 using GameLogic.Sudoku;
 using GameLogic.Localization;
 using TEngine;
@@ -15,14 +16,24 @@ namespace GameLogic
     public sealed class UISudoku : UIWindow
     {
         private const string LayoutPath = "Panel/Layout/";
+        private const float ToastMoveDistance = 100f;
+        private const float ToastInDuration = .18f;
+        private const float ToastHoldDuration = 2f;
+        private const float ToastOutDuration = .18f;
         private SudokuGameController _game;
         private SudokuBoardWidget _board;
         private RectTransform _boardRect;
         private RectTransform _layoutRect;
         private VerticalLayoutGroup _verticalLayoutGroup;
         private SudokuHintWidget _hint;
+        private SudokuAllNotesWidget _allNotes;
+        private RectTransform _toastRect;
+        private CanvasGroup _toastCanvas;
+        private TMP_Text _toastText;
+        private Vector2 _toastPosition;
+        private Sequence _toastSequence;
         private XYButton _undo, _clear, _notes, _pause;
-        private TMP_Text _level, _progress, _time, _noteState;
+        private TMP_Text _level, _progress, _time, _noteState, _error;
         private UIThemeColor _noteStateColor;
         private UnityEngine.UI.Image _pauseIcon;
         private Sprite _pauseSprite, _playSprite;
@@ -33,8 +44,11 @@ namespace GameLogic
         private bool _bannerUnlocked;
         private bool _openingSettings;
         private bool _openingSettlement;
+        private bool _openingGameFailed;
         private string _shownSettlement;
+
         private float _retrySettlementAt;
+        private float _retryGameFailedAt;
         public bool IsBoardReady => _board?.IsReady == true;
         public SudokuSession Session => _game?.Session;
         private TMP_Text _undoLabel, _clearLabel, _notesLabel, _hintLabel;
@@ -48,6 +62,7 @@ namespace GameLogic
             _hintLabel = FindChildComponent<TMP_Text>(LayoutPath + "PropArea/TipsBtn/m_text");
             _level = FindChildComponent<TMP_Text>(LayoutPath + "Board/SudoInfoPanel/Level");
             _progress = FindChildComponent<TMP_Text>(LayoutPath + "Board/SudoInfoPanel/Progress");
+            _error = FindChildComponent<TMP_Text>(LayoutPath + "Board/SudoInfoPanel/error");
             _time = FindChildComponent<TMP_Text>(LayoutPath + "Board/SudoInfoPanel/m_time");
             _noteState = FindChildComponent<TMP_Text>(LayoutPath + "PropArea/NoteBtn/Toggle/m_text");
             _boardRect = FindChildComponent<RectTransform>(LayoutPath + "Board");
@@ -55,11 +70,26 @@ namespace GameLogic
             _pauseIcon = FindChildComponent<UnityEngine.UI.Image>(LayoutPath + "Top/StopBtn/Icon");
             _layoutRect = FindChildComponent<RectTransform>(LayoutPath);
             _verticalLayoutGroup = _layoutRect.GetComponent<VerticalLayoutGroup>();
+            _toastRect = FindChildComponent<RectTransform>(LayoutPath + "Board/Toast");
+            _toastCanvas = _toastRect.GetComponent<CanvasGroup>();
+            _toastText = FindChildComponent<TMP_Text>(LayoutPath + "Board/Toast/m_des");
+            _toastPosition = _toastRect.anchoredPosition;
+            _toastCanvas.interactable = false;
+            _toastCanvas.blocksRaycasts = false;
+            _toastText.raycastTarget = false;
+            _toastText.enableWordWrapping = true;
+            _toastText.fontSizeMax = _toastText.fontSize;
+            _toastText.fontSizeMin = _toastText.fontSize * .5f;
+            _toastText.enableAutoSizing = true;
+            UIThemeColor.Bind(_toastRect.GetComponent<UnityEngine.UI.Image>(), SudokuThemeRole.Related);
+            UIThemeColor.Bind(_toastText, SudokuThemeRole.Text);
+            ResetToast();
             _pauseIcon.preserveAspect = true;
             _pauseSprite = _pauseIcon.sprite;
             UIThemeColor.Bind(_pauseIcon, SudokuThemeRole.Text);
             _board = CreateWidget<SudokuBoardWidget>(LayoutPath + "Board/m_rect_Board");
             _hint = CreateWidget<SudokuHintWidget>(LayoutPath + "PropArea/TipsBtn");
+            _allNotes = CreateWidget<SudokuAllNotesWidget>(LayoutPath + "PropArea/AllNoteBtn");
             _undo = CreateWidget<XYButton>(LayoutPath + "PropArea/UnDoBtn");
             _clear = CreateWidget<XYButton>(LayoutPath + "PropArea/ClearBtn");
             _notes = CreateWidget<XYButton>(LayoutPath + "PropArea/NoteBtn");
@@ -99,15 +129,20 @@ namespace GameLogic
                 number.Init(i + 1, EnterDigit); _numbers.Add(number);
             }
             _hint.Init(_game);
+            _allNotes.Init(_game);
             RefreshLabels();
         }
         protected override void OnRefresh()
         {
             base.OnRefresh();
+            ResetToast();
             _game = (UserData as SudokuContext)?.Game ?? _game;
+
             _game.SetWindowActive(!SudokuPresenter.IsNavigating);
             _hint.Init(_game);
+            _allNotes.Init(_game);
             AdSystem.EnterPage(AdIds.Tip);
+            if (SudokuAllNotesWidget.HasAdUnit) AdSystem.EnterPage(AdIds.AllNotes);
             RefreshState();
             RefreshPauseIcon();
             LoadPlayIconAsync().Forget();
@@ -144,14 +179,17 @@ namespace GameLogic
         }
         protected override void OnClose()
         {
+            ResetToast();
             GameModule.UI.CloseUI<UIGuide>();
             GameModule.UI.CloseUI<UIReward>();
+            GameModule.UI.CloseUI<UIGameFailed>();
             GameModule.UI.CloseUI<UISettlement>();
             GameModule.UI.CloseUI<UIPalette>();
             GameModule.UI.CloseUI<UISetting>();
             SetBannerVisible(false);
             _game?.SetWindowActive(false);
             AdSystem.ExitPage(AdIds.Tip);
+            if (SudokuAllNotesWidget.HasAdUnit) AdSystem.ExitPage(AdIds.AllNotes);
             base.OnClose();
         }
         private void RequestPopup(int eventId)
@@ -164,9 +202,78 @@ namespace GameLogic
         }
         private void EnterDigit(int digit)
         {
-            if (IsBoardReady && _game.EnterDigit(_game.SelectedCell, digit, _game.NoteMode))
-                SudokuSettingsManager.Vibrate();
+            if (!IsBoardReady || !_game.CanInteract) return;
+            int cell = _game.SelectedCell;
+            if (Session.IsLocked(cell))
+            {
+                if (!Session.IsGiven(cell)) ShowCorrectCellLockedToast();
+                return;
+            }
+            if (_game.EnterDigit(cell, digit, _game.NoteMode)) SudokuSettingsManager.Vibrate();
         }
+        private void ShowCorrectCellLockedToast() =>
+            ShowToast(LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_correct_locked));
+
+        public void ShowToast(string message)
+        {
+            if (!IsOpen || _destroyed || _toastRect == null || string.IsNullOrEmpty(message)) return;
+            ResetToast();
+            _toastText.text = message;
+            _toastRect.SetAsLastSibling();
+            _toastRect.anchoredPosition = _toastPosition - Vector2.up * ToastMoveDistance;
+            _toastRect.gameObject.SetActive(true);
+            _toastSequence = DOTween.Sequence().SetUpdate(true).SetLink(_toastRect.gameObject);
+            _toastSequence.Append(_toastRect.DOAnchorPos(_toastPosition, ToastInDuration).SetEase(DG.Tweening.Ease.OutCubic));
+            _toastSequence.Join(_toastCanvas.DOFade(1f, ToastInDuration).SetEase(DG.Tweening.Ease.OutQuad));
+            _toastSequence.AppendInterval(ToastHoldDuration);
+            _toastSequence.Append(_toastCanvas.DOFade(0f, ToastOutDuration).SetEase(DG.Tweening.Ease.InQuad));
+            _toastSequence.OnComplete(() =>
+            {
+                _toastSequence = null;
+                ResetToast();
+            });
+        }
+
+        private void ResetToast()
+        {
+            _toastSequence?.Kill(false);
+            _toastSequence = null;
+            if (_toastCanvas != null) _toastCanvas.alpha = 0f;
+            if (_toastRect == null) return;
+            _toastRect.anchoredPosition = _toastPosition;
+            _toastRect.gameObject.SetActive(false);
+        }
+
+        private async UniTaskVoid OpenGameFailedAsync()
+        {
+            if (_openingGameFailed) return;
+            _openingGameFailed = true;
+            int version = OpenVersion;
+            var context = new GameFailedContext(_game);
+            using (UIInteractionLock.Acquire())
+            {
+                try
+                {
+                    var popup = await GameModule.UI.ShowUIAsyncAwait<UIGameFailed>(context);
+                    if (!IsOpen || OpenVersion != version || !context.IsCurrent)
+                        GameModule.UI.CloseUI<UIGameFailed>();
+                    else if (popup == null) throw new InvalidOperationException("Failed to open UIGameFailed.");
+                }
+                catch (OperationCanceledException)
+                {
+
+                    _retryGameFailedAt = Time.unscaledTime + 1;
+                }
+                catch (Exception error)
+                {
+                    Debug.LogException(error);
+
+                    _retryGameFailedAt = Time.unscaledTime + 5;
+                }
+                finally { _openingGameFailed = false; }
+            }
+        }
+
         private async UniTaskVoid OpenSettingsAsync()
         {
             if (_openingSettings || _game.IsAdShowing) return;
@@ -200,6 +307,8 @@ namespace GameLogic
             int filled = 0;
             for (int i = 0; i < 81; i++) if (Session.Value(i) != 0) filled++;
             _progress.text = Session.IsComplete ? LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_complete) : string.Format(LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_progress), filled);
+            _error.text = string.Format(LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_errors), _game.MistakeCount, _game.MistakeLimit);
+
             _board.Refresh(_game);
             bool canEdit = _game.CanInteract && _game.SelectedCell >= 0 && !Session.IsGiven(_game.SelectedCell);
             for (int i = 0; i < _numbers.Count; i++)
@@ -207,11 +316,12 @@ namespace GameLogic
             _undo.Interactable = _game.CanInteract && Session.CanUndo;
             _clear.Interactable = canEdit;
             _notes.Interactable = _game.CanInteract;
-            _pause.Interactable = !Session.IsComplete && !_game.IsAdShowing;
+            _pause.Interactable = !Session.IsComplete && !_game.IsAwaitingRevive && !_game.IsAdShowing;
             _noteState.text = LocalizationHelper.GetLocalText(_game.NoteMode ? LanguageKey.sudoku_ui_on : LanguageKey.sudoku_ui_off);
             _noteStateColor.SetRole(_game.NoteMode ? SudokuThemeRole.Accent : SudokuThemeRole.MutedText);
             RefreshPauseIcon();
             _hint.RefreshDisplay();
+            _allNotes.RefreshDisplay();
             RefreshTime();
         }
         private void RefreshPauseIcon()
@@ -246,6 +356,7 @@ namespace GameLogic
         protected override void OnDestroy()
         {
             _destroyed = true;
+            ResetToast();
             GameSDK.SDK.DestroyBanner();
             if (_pauseIcon != null) _pauseIcon.sprite = _pauseSprite;
             if (_playSprite != null) GameModule.Resource.UnloadAsset(_playSprite);
@@ -287,6 +398,14 @@ namespace GameLogic
         {
             RefreshBanner();
             if (_game == null || !IsBoardReady) return;
+            if (IsOpen && Visible && _game.IsWindowActive && _game.IsAwaitingRevive &&
+                !_game.IsPaused && !_game.IsSuspended && !_game.IsAdShowing &&
+                !SudokuPresenter.IsNavigating && !UIInteractionLock.IsLocked &&
+                GameModule.UI.GetTopWindow((int)UILayer.UI) == WindowName &&
+                string.IsNullOrEmpty(GameModule.UI.GetTopWindow((int)UILayer.Top)) &&
+                string.IsNullOrEmpty(GameModule.UI.GetTopWindow((int)UILayer.Tips)) &&
+                !_openingGameFailed && Time.unscaledTime >= _retryGameFailedAt)
+                OpenGameFailedAsync().Forget();
             if (IsOpen && _game.Session.IsComplete && _game.Settlement != null &&
                 _shownSettlement != _game.Settlement.id && !_openingSettlement && !SudokuPresenter.IsNavigating &&
                 Time.unscaledTime >= _retrySettlementAt)

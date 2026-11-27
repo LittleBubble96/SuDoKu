@@ -8,7 +8,7 @@
 namespace GameLogic.Localization
 {
     /// <summary>
-    /// 多语言 Key 常量类（共 226 个 Key）。
+    /// 多语言 Key 常量类（共 234 个 Key）。
     /// </summary>
     public static class LanguageKey
     {
@@ -238,5 +238,13 @@ namespace GameLogic.Localization
         public const string home_game_club = "home_game_club";
         public const string home_new_game_played = "home_new_game_played";
         public const string daily_selected_date = "daily_selected_date";
+        public const string game_failed_title = "game_failed_title";
+        public const string game_failed_restart = "game_failed_restart";
+        public const string game_failed_revive = "game_failed_revive";
+        public const string game_failed_revive_desc = "game_failed_revive_desc";
+        public const string game_failed_ad_failed = "game_failed_ad_failed";
+        public const string sudoku_ui_errors = "sudoku_ui_errors";
+        public const string sudoku_ui_all_notes = "sudoku_ui_all_notes";
+        public const string sudoku_ui_correct_locked = "sudoku_ui_correct_locked";
     }
 }
