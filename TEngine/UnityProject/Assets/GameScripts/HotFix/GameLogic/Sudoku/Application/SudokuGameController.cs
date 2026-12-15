@@ -36,7 +36,6 @@ namespace GameLogic.Sudoku
         public SudokuSession Session { get; private set; }
         public SudokuTrophyManager Trophies { get; }
         public SudokuStatisticsManager Statistics { get; }
-        public int PlayedCount(SudokuDifficulty difficulty) => Statistics.Get(difficulty).played;
         public DailyTaskManager DailyTasks { get; }
         public string Message { get; private set; }
         public int LevelRevision { get; private set; }

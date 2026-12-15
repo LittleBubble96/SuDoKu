@@ -38,7 +38,7 @@ namespace GameLogic
             var settings = SudokuSettingsManager.Data;
             ApplyTextSize(settings.textSize);
             bool related = selected >= 0 && (index / 9 == selected / 9 || index % 9 == selected % 9 || SudokuBoard.Box(index) == SudokuBoard.Box(selected));
-            _backgroundColor.SetRole(index == selected ? SudokuThemeRole.Selected :
+            _backgroundColor.SetRole(index == selected ? SudokuThemeRole.SelectedCell :
                 settings.highlightSameNumber && selectedValue != 0 && value == selectedValue ? SudokuThemeRole.Matching :
                 settings.highlightRelated && related ? SudokuThemeRole.RelatedCell : SudokuThemeRole.Surface);
             _valueColor.SetRole(value != 0 && !session.IsCorrect(index, value) ? SudokuThemeRole.Error : session.IsGiven(index) ? SudokuThemeRole.Text : SudokuThemeRole.Accent);

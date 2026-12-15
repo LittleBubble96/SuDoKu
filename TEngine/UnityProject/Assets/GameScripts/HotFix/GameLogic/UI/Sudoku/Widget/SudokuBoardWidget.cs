@@ -48,6 +48,13 @@ namespace GameLogic
                 _horizontal[i] = FindChildComponent<RectTransform>("Horizontal" + i);
                 if (_vertical[i] == null || _horizontal[i] == null) throw new InvalidOperationException("棋盘网格线缺失: " + i);
                 _lineSizes[i] = new Vector2(_vertical[i].rect.width, _horizontal[i].rect.height);
+                if (i % 3 == 0)
+                {
+                    // 只加强局内宫线和外框，保留各主题的色调。
+                    _lineSizes[i] += Vector2.one;
+                    _vertical[i].GetComponent<UIThemeColor>().SetOverlay(SudokuThemeRole.Text, 0.25f);
+                    _horizontal[i].GetComponent<UIThemeColor>().SetOverlay(SudokuThemeRole.Text, 0.25f);
+                }
             }
             for (int i = 0; i < SudokuBoard.CellCount; i++)
             {

@@ -12,12 +12,16 @@ namespace GameLogic
     {
         public readonly SudokuGameController Game;
         public readonly int LevelRevision;
+        public readonly int EmptyCells;
 
         public GameFailedContext(SudokuGameController game)
         {
             Game = game ?? throw new ArgumentNullException(nameof(game));
             LevelRevision = game.LevelRevision;
-
+            // 与局内“已填”保持一致，填错的数字也占一格。
+            if (game.Session.HasLevel)
+                for (int i = 0; i < SudokuBoard.CellCount; i++)
+                    if (game.Session.Value(i) == 0) EmptyCells++;
         }
 
         public bool IsCurrent => Game.LevelRevision == LevelRevision && Game.IsAwaitingRevive;
@@ -27,6 +31,7 @@ namespace GameLogic
     public sealed class UIGameFailed : UIWindow
     {
         private const string Dialog = "Panel/Dialog/";
+        private const int NearFinishCells = 20;
         private GameFailedContext _context;
         private UIPopupAnimation _animation;
         private TMP_Text _title, _description, _restartLabel, _reviveLabel;
@@ -100,9 +105,17 @@ namespace GameLogic
             _restartLabel.text = LocalizationHelper.GetLocalText(LanguageKey.game_failed_restart);
             _reviveLabel.text = LocalizationHelper.GetLocalText(LanguageKey.game_failed_revive);
             var state = HasReviveAd ? AdSystem.GetState(AdIds.Revive) : RewardedAdState.Idle;
-            _description.text = LocalizationHelper.GetLocalText(_adFailed ? LanguageKey.game_failed_ad_failed :
+            string descriptionKey = _adFailed ? LanguageKey.game_failed_ad_failed :
                 state == RewardedAdState.Loading ? LanguageKey.reward_ad_loading :
-                state == RewardedAdState.Failed ? LanguageKey.reward_ad_retry : LanguageKey.game_failed_revive_desc);
+                state == RewardedAdState.Failed ? LanguageKey.reward_ad_retry : LanguageKey.game_failed_revive_desc;
+            string description = LocalizationHelper.GetLocalText(descriptionKey);
+            if (descriptionKey == LanguageKey.game_failed_revive_desc &&
+                _context.EmptyCells > 0 && _context.EmptyCells <= NearFinishCells)
+            {
+                string remaining = LocalizationHelper.GetLocalText(LanguageKey.game_failed_remaining);
+                description = string.Format(remaining, _context.EmptyCells) + "\n" + description;
+            }
+            _description.text = description;
             bool canAct = !_busy && !_context.Game.IsAdShowing && _context.IsCurrent;
             _restart.Interactable = _close.Interactable = _mask.Interactable = canAct;
             _revive.Interactable = canAct && HasReviveAd &&
