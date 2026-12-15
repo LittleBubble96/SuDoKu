@@ -15,8 +15,8 @@
         public const string Tip = "adunit-243908169c865475";
         public const string Settlement = "adunit-f7329c15026ba366";
         // Fill in this project's rewarded video ad unit ID to enable revival.
-        public const string Revive = "";
+        public const string Revive = "adunit-8801721200867a0a";
         // Fill in a dedicated rewarded video ad unit ID to enable all notes.
-        public const string AllNotes = "";
+        public const string AllNotes = "adunit-7b0ac52051ac6225";
     }
 }

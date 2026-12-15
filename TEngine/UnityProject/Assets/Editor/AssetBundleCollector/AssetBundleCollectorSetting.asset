@@ -163,6 +163,19 @@ MonoBehaviour:
         FilterRuleName: CollectAll
         AssetTags: 
         UserData: 
+    - GroupName: Develop
+      GroupDesc: 
+      AssetTags: 
+      ActiveRuleName: DevelopOnly
+      Collectors:
+      - CollectPath: Assets/AssetRaw/Develop
+        CollectorGUID: e59116d3f4ac567489f01cff0d8ea565
+        CollectorType: 0
+        AddressRuleName: AddressByFileName
+        PackRuleName: PackSeparately
+        FilterRuleName: CollectAll
+        AssetTags: 
+        UserData: 
   - PackageName: OtherPackage
     PackageDesc: 
     EnableAddressable: 1

@@ -37,7 +37,7 @@ namespace GameLogic
             _readyText = FindChildComponent<TMP_Text>("Sign/m_Ad/Ready/m_text");
             _display = gameObject.GetComponent<CanvasGroup>();
             if (_display == null) _display = gameObject.AddComponent<CanvasGroup>();
-            _button.OnAddListener(() => UseAsync().Forget());
+            _button.OnAddListener(() => UseAsync().Forget(), playClick: false);
         }
         protected override void OnCreate()
         {
@@ -85,8 +85,9 @@ namespace GameLogic
                 }
                 if (_destroyed || OwnerWindow?.IsOpen != true || OwnerWindow.OpenVersion != openVersion || revision != _game.LevelRevision) return;
                 int coins = _game.Props.coinCount;
-                if (_game.TryUseHint(rewarded, revision) && coins != _game.Props.coinCount)
-                    SudokuPresenter.Coins.RefreshView();
+                if (!_game.TryUseHint(rewarded, revision)) return;
+                AudioSystem.Instance.PlayDigit(_game.Session, _game.SelectedCell);
+                if (coins != _game.Props.coinCount) SudokuPresenter.Coins.RefreshView();
             }
             catch (System.Exception error) { Log.Error("[SudokuHint] 使用失败: " + error); }
             finally

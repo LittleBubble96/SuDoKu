@@ -25,7 +25,7 @@ namespace GameLogic
                 _remaining.raycastTarget = false;
                 UIThemeColor.Bind(_remaining, SudokuThemeRole.MutedText);
             }
-            _button.OnAddListener(() => _clicked?.Invoke(_digit));
+            _button.OnAddListener(() => _clicked?.Invoke(_digit), playClick: false);
         }
         public void Init(int digit, Action<int> clicked)
         {

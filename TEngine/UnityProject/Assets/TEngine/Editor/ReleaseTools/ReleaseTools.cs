@@ -19,6 +19,8 @@ namespace TEngine
     /// </summary>
     public static class ReleaseTools
     {
+        internal static EBuildMode? CurrentBuildMode { get; private set; }
+
         #region CLI 入口
 
         public static void BuildDll()
@@ -59,7 +61,19 @@ namespace TEngine
             }
 
             BuildTarget target = GetBuildTarget(platform);
-            BuildInternal(target, outputRoot);
+            var args = CommandLineReader.GetCustomArguments();
+            EBuildMode mode;
+            if (args.TryGetValue("buildMode", out var value))
+            {
+                if (!Enum.TryParse(value, true, out mode) || !Enum.IsDefined(typeof(EBuildMode), mode))
+                    throw new ArgumentException("buildMode 仅支持 Release 或 Develop。");
+            }
+            else
+            {
+                var defines = ScriptingDefineSymbols.GetScriptingDefineSymbols(BuildConfig.GetBuildTargetGroup(target));
+                mode = defines.Contains("TE_RELEASE") ? EBuildMode.Release : EBuildMode.Develop;
+            }
+            BuildInternal(target, outputRoot, mode);
             Debug.LogWarning($"Start BuildPackage BuildTarget:{target} outputPath:{outputRoot}");
         }
 
@@ -323,14 +337,28 @@ namespace TEngine
             buildParameters.ClearBuildCacheFiles = config.ClearBuildCache;
             buildParameters.UseAssetDependencyDB = config.UseAssetDependencyDB;
 
-            var result = pipeline.Run(buildParameters, true);
-            return result;
+            return RunBundlePipeline(pipeline, buildParameters, config.BuildMode);
+        }
+
+        private static YooAsset.Editor.BuildResult RunBundlePipeline(IBuildPipeline pipeline, BuildParameters parameters, EBuildMode mode)
+        {
+            // 收集器在当前编辑器程序集中执行，直接传递本次模式，避免依赖宏重新编译。
+            var previous = CurrentBuildMode;
+            CurrentBuildMode = mode;
+            try
+            {
+                return pipeline.Run(parameters, true);
+            }
+            finally
+            {
+                CurrentBuildMode = previous;
+            }
         }
 
         /// <summary>
         /// 旧版 BuildInternal，供 CLI 入口兼容
         /// </summary>
-        private static void BuildInternal(BuildTarget buildTarget, string outputRoot, string packageVersion = "1.0",
+        private static void BuildInternal(BuildTarget buildTarget, string outputRoot, EBuildMode mode, string packageVersion = "1.0",
             EBuildPipeline buildPipeline = EBuildPipeline.ScriptableBuildPipeline)
         {
             Debug.Log($"开始构建 : {buildTarget}");
@@ -371,7 +399,7 @@ namespace TEngine
             buildParameters.ClearBuildCacheFiles = false;
             buildParameters.UseAssetDependencyDB = true;
 
-            var buildResult = pipeline.Run(buildParameters, true);
+            var buildResult = RunBundlePipeline(pipeline, buildParameters, mode);
             if (buildResult.Success)
             {
                 Debug.Log($"构建成功 : {buildResult.OutputPackageDirectory}");

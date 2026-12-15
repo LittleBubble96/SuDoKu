@@ -34,6 +34,10 @@ namespace GameLogic.Sudoku
         private readonly Dictionary<int, ConfTrophy> _byMonth = new Dictionary<int, ConfTrophy>();
         private readonly Dictionary<int, SudokuTrophyAward> _awards = new Dictionary<int, SudokuTrophyAward>();
         private readonly List<int> _years = new List<int>();
+        private readonly Dictionary<int, int> _counts = new Dictionary<int, int>();
+        private readonly HashSet<DateTime> _completedDates = new HashSet<DateTime>();
+        private int _generatedThrough = SudokuDailyRules.FirstDate.Year;
+        private DateTime _countedThrough;
         public IReadOnlyList<int> Years { get; }
 
         public SudokuTrophyManager(IEnumerable<ConfTrophy> configs, GameCacheData data, Func<DateTime> clock)
@@ -41,24 +45,63 @@ namespace GameLogic.Sudoku
             _data = data ?? throw new ArgumentNullException(nameof(data));
             _clock = clock ?? throw new ArgumentNullException(nameof(clock));
             _data.InitAll();
-            foreach (var config in configs ?? Array.Empty<ConfTrophy>())
-            {
-                Validate(config);
-                if (_byId.ContainsKey(config.Id) || _byMonth.ContainsKey(MonthKey(config.Year, config.Month)))
-                    throw new ArgumentException("奖杯 ID 或年月重复: " + config.Id, nameof(configs));
-                _configs.Add(config); _byId.Add(config.Id, config); _byMonth.Add(MonthKey(config.Year, config.Month), config);
-            }
-            _configs.Sort((a, b) => a.Year != b.Year ? a.Year.CompareTo(b.Year) : a.SortOrder != b.SortOrder ? a.SortOrder.CompareTo(b.SortOrder) : a.Month.CompareTo(b.Month));
-            foreach (var config in _configs) if (!_years.Contains(config.Year)) _years.Add(config.Year);
+            foreach (var config in configs ?? Array.Empty<ConfTrophy>()) AddConfig(config);
+            SortCatalog();
             Years = _years.AsReadOnly();
             foreach (var award in _data.trophyAwards)
                 if (award != null && award.id > 0 && !_awards.ContainsKey(award.id)) _awards.Add(award.id, award);
+            RefreshAwards(reconcile: true);
+        }
+
+        private void AddConfig(ConfTrophy config)
+        {
+            Validate(config);
+            int key = MonthKey(config.Year, config.Month);
+            if (_byId.ContainsKey(config.Id) || _byMonth.ContainsKey(key))
+                throw new ArgumentException("奖杯 ID 或年月重复: " + config.Id);
+            _configs.Add(config);
+            _byId.Add(config.Id, config);
+            _byMonth.Add(key, config);
+            if (!_years.Contains(config.Year)) _years.Add(config.Year);
+        }
+
+        private void SortCatalog()
+        {
+            _years.Sort();
+            _configs.Sort((a, b) =>
+            {
+                if (a.Year != b.Year) return a.Year.CompareTo(b.Year);
+                if (a.SortOrder != b.SortOrder) return a.SortOrder.CompareTo(b.SortOrder);
+                return a.Month.CompareTo(b.Month);
+            });
+        }
+
+        private void ExtendCalendar(int year)
+        {
+            if (year <= _generatedThrough) return;
+            int first = SudokuDailyRules.FirstDate.Year;
+            // 仅完整的首年表作为循环模板，后续手工配置优先。
+            for (int month = 1; month <= 12; month++)
+                if (!_byMonth.ContainsKey(MonthKey(first, month)))
+                {
+                    _generatedThrough = year;
+                    return;
+                }
+
+            for (int y = _generatedThrough + 1; y <= year; y++)
+                for (int month = 1; month <= 12; month++)
+                {
+                    int key = MonthKey(y, month);
+                    if (_byMonth.ContainsKey(key) || _byId.ContainsKey(key)) continue;
+                    AddConfig(new ConfTrophy(_byMonth[MonthKey(first, month)], y));
+                }
+            _generatedThrough = year;
         }
 
         public SudokuTrophyProgress Get(int id)
         {
             var today = _clock().Date;
-            return _byId.TryGetValue(id, out var config) ? Progress(config, CompletedByMonth(today), today) : null;
+            return _byId.TryGetValue(id, out var config) ? Progress(config, today) : null;
         }
 
         public SudokuTrophyProgress GetForMonth(int year, int month)
@@ -70,8 +113,8 @@ namespace GameLogic.Sudoku
         public IReadOnlyList<SudokuTrophyProgress> GetForYear(int year)
         {
             var result = new List<SudokuTrophyProgress>();
-            var today = _clock().Date; var counts = CompletedByMonth(today);
-            foreach (var config in _configs) if (config.Year == year) result.Add(Progress(config, counts, today));
+            var today = _clock().Date;
+            foreach (var config in _configs) if (config.Year == year) result.Add(Progress(config, today));
             return result.AsReadOnly();
         }
 
@@ -82,33 +125,53 @@ namespace GameLogic.Sudoku
             return count;
         }
 
-        // 控制器在读档后和保存进度时调用，与每日记录在同一次缓存写入中持久化。
-        internal bool RefreshAwards(string source = "reconcile", string roundId = null)
+        public int CompletedDays(DateTime month)
         {
-            if (_configs.Count == 0) return false;
-            var today = _clock().Date; var counts = CompletedByMonth(today); bool changed = false;
-            foreach (var config in _configs)
+            _counts.TryGetValue(MonthKey(month.Year, month.Month), out int days);
+            return days;
+        }
+
+        internal bool RefreshAwards(DateTime? completedDate = null, string roundId = null, bool reconcile = false)
+        {
+            var today = _clock().Date;
+            if (reconcile || today != _countedThrough)
             {
-                if (_awards.ContainsKey(config.Id) || new DateTime(config.Year, config.Month, 1) > today) continue;
-                if (CompletedDays(config, counts) < RequiredDays(config)) continue;
-                GrantAward(config.Id, today);
-                var dates = new HashSet<DateTime>();
-                foreach (var record in _data.dailyChallenges)
-                    if (record?.completed == true &&
-                        SudokuDailyRules.TryParseDate(record.date, out var date) && date <= today &&
-                        date.Year == config.Year && date.Month == config.Month) dates.Add(date);
-                if (dates.Count >= RequiredDays(config))
+                if (today.Year > _generatedThrough)
                 {
-                    var bi = GameSDK.BiManager.DailyTrophyAwarded;
-                    bi.SetData(config.Id,
-                        new DateTime(config.Year, config.Month, 1).ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture),
-                        dates.Count, RequiredDays(config), SudokuDailyRules.DateKey(today), source,
-                        source == "challenge_complete" ? roundId : null);
-                    bi.Report();
+                    ExtendCalendar(today.Year);
+                    SortCatalog();
                 }
-                changed = true;
+                RebuildCounts(today);
+                bool changed = false;
+                foreach (var config in _configs)
+                    changed |= TryAward(config, today, null);
+                return changed;
             }
-            return changed;
+
+            if (!completedDate.HasValue || completedDate.Value.Date > today) return false;
+            DateTime date = completedDate.Value.Date;
+            CountDate(date);
+            return _byMonth.TryGetValue(MonthKey(date.Year, date.Month), out var current)
+                && TryAward(current, today, roundId);
+        }
+
+        private bool TryAward(ConfTrophy config, DateTime today, string roundId)
+        {
+            if (_awards.ContainsKey(config.Id) || new DateTime(config.Year, config.Month, 1) > today) return false;
+            int required = RequiredDays(config);
+            if (CompletedDays(config) < required) return false;
+            GrantAward(config.Id, today);
+            var month = new DateTime(config.Year, config.Month, 1);
+            int actual = CompletedDays(month);
+            if (actual >= required)
+            {
+                var bi = GameSDK.BiManager.DailyTrophyAwarded;
+                bi.SetData(config.Id, month.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture),
+                    actual, required, SudokuDailyRules.DateKey(today),
+                    roundId == null ? "reconcile" : "challenge_complete", roundId);
+                bi.Report();
+            }
+            return true;
         }
 
         private void GrantAward(int id, DateTime today)
@@ -121,6 +184,7 @@ namespace GameLogic.Sudoku
 #if !TE_RELEASE
         internal void ClearAwards()
         {
+            RebuildCounts(_clock().Date);
             _awards.Clear();
             _data.trophyAwards.Clear();
             _data.trophyProgressOverrides.Clear();
@@ -140,7 +204,7 @@ namespace GameLogic.Sudoku
                 throw new ArgumentOutOfRangeException(nameof(completedDays), $"奖杯进度请输入 0～{required} 天。");
 
             var today = _clock().Date;
-            SetProgressOverride(config, completedDays, CompletedByMonth(today));
+            SetProgressOverride(config, completedDays);
             if (completedDays == required)
             {
                 if (!_awards.ContainsKey(config.Id)) GrantAward(config.Id, today);
@@ -161,9 +225,8 @@ namespace GameLogic.Sudoku
 
             ClearAwards();
             // 奖杯清零后仍保留每日记录，避免读档或保存时按原记录补发。
-            var counts = CompletedByMonth(_clock().Date);
             foreach (var config in _configs)
-                if (counts.ContainsKey(MonthKey(config.Year, config.Month))) SetProgressOverride(config, 0, counts);
+                if (_counts.ContainsKey(MonthKey(config.Year, config.Month))) SetProgressOverride(config, 0);
         }
 
         private ConfTrophy GetDebugConfig(int yearMonth) => _byMonth.TryGetValue(yearMonth, out var config)
@@ -172,7 +235,7 @@ namespace GameLogic.Sudoku
         private GameCacheData.TrophyProgressOverride GetProgressOverride(int id) =>
             _data.trophyProgressOverrides.Find(entry => entry?.id == id);
 
-        private void SetProgressOverride(ConfTrophy config, int completedDays, Dictionary<int, int> counts)
+        private void SetProgressOverride(ConfTrophy config, int completedDays)
         {
             var entry = GetProgressOverride(config.Id);
             if (entry == null)
@@ -181,13 +244,13 @@ namespace GameLogic.Sudoku
                 _data.trophyProgressOverrides.Add(entry);
             }
             entry.completedDays = completedDays;
-            counts.TryGetValue(MonthKey(config.Year, config.Month), out entry.dailyCompletedAtOverride);
+            _counts.TryGetValue(MonthKey(config.Year, config.Month), out entry.dailyCompletedAtOverride);
         }
 #endif
 
-        private int CompletedDays(ConfTrophy config, Dictionary<int, int> counts)
+        private int CompletedDays(ConfTrophy config)
         {
-            counts.TryGetValue(MonthKey(config.Year, config.Month), out int completed);
+            _counts.TryGetValue(MonthKey(config.Year, config.Month), out int completed);
 #if !TE_RELEASE
             var progressOverride = GetProgressOverride(config.Id);
             if (progressOverride != null)
@@ -199,26 +262,34 @@ namespace GameLogic.Sudoku
             return completed;
         }
 
-        private SudokuTrophyProgress Progress(ConfTrophy config, Dictionary<int, int> counts, DateTime today)
+        private SudokuTrophyProgress Progress(ConfTrophy config, DateTime today)
         {
-            int completed = CompletedDays(config, counts);
+            int completed = CompletedDays(config);
             _awards.TryGetValue(config.Id, out var award);
             var month = new DateTime(config.Year, config.Month, 1);
-            var state = award != null ? SudokuTrophyState.Obtained : month > today && completed == 0 ? SudokuTrophyState.NotStarted :
-                config.Year == today.Year && config.Month == today.Month ? SudokuTrophyState.InProgress : SudokuTrophyState.NotObtained;
+            var state = SudokuTrophyState.NotObtained;
+            if (award != null) state = SudokuTrophyState.Obtained;
+            else if (month > today && completed == 0) state = SudokuTrophyState.NotStarted;
+            else if (month == SudokuDailyRules.Month(today)) state = SudokuTrophyState.InProgress;
             return new SudokuTrophyProgress(config, completed, RequiredDays(config), state, award?.awardedDate);
         }
 
-        private Dictionary<int, int> CompletedByMonth(DateTime today)
+        private void RebuildCounts(DateTime today)
         {
-            var counts = new Dictionary<int, int>(); var dates = new HashSet<DateTime>();
+            _counts.Clear();
+            _completedDates.Clear();
             foreach (var record in _data.dailyChallenges)
-            {
-                if (record == null || !record.completed || !SudokuDailyRules.TryParseDate(record.date, out var date) ||
-                    date < SudokuDailyRules.FirstDate || date > today || !dates.Add(date)) continue;
-                int key = MonthKey(date.Year, date.Month); counts.TryGetValue(key, out int count); counts[key] = count + 1;
-            }
-            return counts;
+                if (record?.completed == true && SudokuDailyRules.TryParseDate(record.date, out var date) && date <= today)
+                    CountDate(date);
+            _countedThrough = today;
+        }
+
+        private void CountDate(DateTime date)
+        {
+            if (!_completedDates.Add(date)) return;
+            int key = MonthKey(date.Year, date.Month);
+            _counts.TryGetValue(key, out int count);
+            _counts[key] = count + 1;
         }
 
         private static int MonthKey(int year, int month) => year * 100 + month;

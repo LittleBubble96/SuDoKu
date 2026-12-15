@@ -20,6 +20,7 @@ namespace GameLogic
         private TMP_Text _title, _description, _directText, _adText;
         private XYButton _direct, _ad;
         private bool _claiming;
+        private IDisposable _rewardLock;
 
         protected override void ScriptGenerator()
         {
@@ -38,16 +39,16 @@ namespace GameLogic
                 text.fontSizeMax = text.fontSize;
                 text.fontSizeMin = text.fontSize * .65f;
             }
-            _direct.OnAddListener(ClaimDirect);
-            _ad.OnAddListener(() => ClaimAdAsync().Forget());
-            CreateWidget<XYButton>("Panel/Close_Btn").OnAddListener(ClaimDirect);
-            CreateWidget<XYButton>(Dialog + "CloseBtn").OnAddListener(ClaimDirect);
+            _direct.OnAddListener(ClaimDirect, playClick: false);
+            _ad.OnAddListener(() => ClaimAdAsync().Forget(), playClick: false);
+            CreateWidget<XYButton>("Panel/Close_Btn").OnAddListener(ClaimDirect, playClick: false);
+            CreateWidget<XYButton>(Dialog + "CloseBtn").OnAddListener(ClaimDirect, playClick: false);
             // 白色面板内的空白与外部遮罩使用相同的直接领取行为。
             var background = FindChildComponent<UnityEngine.UI.Image>(Dialog + "Bg");
             var blankButton = background.gameObject.AddComponent<UnityEngine.UI.Button>();
             blankButton.targetGraphic = background;
             blankButton.transition = UnityEngine.UI.Selectable.Transition.None;
-            CreateWidget<XYButton>(background.gameObject).OnAddListener(ClaimDirect);
+            CreateWidget<XYButton>(background.gameObject).OnAddListener(ClaimDirect, playClick: false);
             _title.raycastTarget = _description.raycastTarget = false;
             FindChildComponent<UnityEngine.UI.Image>(Dialog + "desBg").raycastTarget = false;
             UIThemeColor.Bind(background, SudokuThemeRole.Surface);
@@ -94,6 +95,7 @@ namespace GameLogic
         protected override void OnRefresh()
         {
             base.OnRefresh();
+            ReleaseRewardLock();
             _claiming = false;
             AdSystem.EnterPage(AdIds.DailySignIn);
             RefreshDisplay();
@@ -119,9 +121,14 @@ namespace GameLogic
         private void ClaimDirect()
         {
             if (_claiming) return;
+            if (_manager.ClaimedToday)
+            {
+                AudioSystem.Instance.PlayAudio(AudioDefine.btnClick_SFX);
+                GameModule.UI.HideUI<UIDailySignIn>();
+                return;
+            }
             _claiming = true;
-            GrantReward(false);
-            GameModule.UI.HideUI<UIDailySignIn>();
+            ClaimAndCloseAsync(false).Forget();
         }
 
         private async UniTaskVoid ClaimAdAsync()
@@ -136,16 +143,12 @@ namespace GameLogic
             {
                 bool rewarded = await AdSystem.ShowRewardedAdAsync(AdIds.DailySignIn);
                 if (!IsOpen || OpenVersion != version) return;
-                if (rewarded)
-                {
-                    GrantReward(true);
-                    GameModule.UI.HideUI<UIDailySignIn>();
-                }
+                if (rewarded) ClaimAndCloseAsync(true).Forget();
             }
             finally
             {
                 game.SetAdShowing(false);
-                if (IsOpen && OpenVersion == version)
+                if (IsOpen && OpenVersion == version && _rewardLock == null)
                 {
                     _claiming = false;
                     RefreshDisplay();
@@ -153,11 +156,33 @@ namespace GameLogic
             }
         }
 
-        private void GrantReward(bool doubled, string claimMethod = "manual")
+        private async UniTask ClaimAndCloseAsync(bool doubled)
+        {
+            int version = OpenVersion;
+            _rewardLock = UIInteractionLock.Acquire();
+            try
+            {
+                await GrantRewardAsync(doubled, "manual", .5f);
+            }
+            finally
+            {
+                // 退场动画结束后由 OnClose 释放交互锁。
+                if (IsOpen && OpenVersion == version) GameModule.UI.HideUI<UIDailySignIn>();
+            }
+        }
+
+        private UniTask GrantRewardAsync(bool doubled, string method, float duration)
         {
             Vector3 origin = _items[_manager.DisplayDay - 1].RewardPosition;
-            if (!_manager.TryClaim(doubled, out var reward, claimMethod)) return;
-            RewardEffectPlayer.PlayAsync(reward.IsCoin, reward.Amount, origin).Forget();
+            if (!_manager.TryClaim(doubled, out var reward, method)) return UniTask.CompletedTask;
+            AudioSystem.Instance.PlayAudio(AudioDefine.Reward);
+            return RewardEffectPlayer.PlayAsync(reward.IsCoin, reward.Amount, origin, durationSeconds: duration);
+        }
+
+        private void ReleaseRewardLock()
+        {
+            _rewardLock?.Dispose();
+            _rewardLock = null;
         }
 
         protected override void OnInAnimation() => _popupAnimation.PlayIn(CompleteInAnimation);
@@ -165,15 +190,18 @@ namespace GameLogic
 
         protected override void OnClose()
         {
+            ReleaseRewardLock();
             _popupAnimation.Reset();
             // 框架关闭也算普通领取；管理类的每日标记避免与按钮路径重复发奖。
-            if (SudokuPresenter.DailySignIn != null && gameObject != null) GrantReward(false, "auto");
+            if (SudokuPresenter.DailySignIn != null && !_manager.ClaimedToday && gameObject != null)
+                GrantRewardAsync(false, "auto", 0f).Forget();
             AdSystem.ExitPage(AdIds.DailySignIn);
             base.OnClose();
         }
 
         protected override void OnDestroy()
         {
+            ReleaseRewardLock();
             _popupAnimation.Reset();
             AdSystem.StateChanged -= OnAdStateChanged;
             base.OnDestroy();

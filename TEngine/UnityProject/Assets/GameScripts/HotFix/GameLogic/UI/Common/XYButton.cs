@@ -45,7 +45,7 @@ namespace GameLogic
             _button = transform.GetComponent<Button>();
         }
         
-        public void OnAddListener(UnityEngine.Events.UnityAction call)
+        public void OnAddListener(UnityEngine.Events.UnityAction call, bool playClick = true)
         {
             _button.onClick.AddListener(() =>
             {
@@ -59,7 +59,7 @@ namespace GameLogic
                 {
                     return;
                 }
-                AudioSystem.Instance.PlayAudio(AudioDefine.btnClick_SFX , 1f);
+                if (playClick) AudioSystem.Instance.PlayAudio(AudioDefine.btnClick_SFX);
                 call?.Invoke();
             });
         }

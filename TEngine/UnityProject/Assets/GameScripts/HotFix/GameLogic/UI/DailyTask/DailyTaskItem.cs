@@ -29,7 +29,7 @@ namespace GameLogic
             _icon = FindChildComponent<UnityEngine.UI.Image>("icon");
             _claim = CreateWidget<XYButton>("ClaimBtn");
             _go = CreateWidget<XYButton>("GoBtn");
-            _claim.OnAddListener(() => _onClaim(_type));
+            _claim.OnAddListener(() => _onClaim(_type), playClick: false);
             _go.OnAddListener(() => _onGo(_type));
             _fill = FindChildComponent<UnityEngine.UI.Image>("progressBg/progressFill");
             _reward = CreateWidget<DailyTaskRewardItem>("RewardItem");

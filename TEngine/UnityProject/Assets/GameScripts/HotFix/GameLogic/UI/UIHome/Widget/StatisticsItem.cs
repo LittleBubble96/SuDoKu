@@ -17,7 +17,7 @@ namespace GameLogic
             base.ScriptGenerator();
             _title = FindChildComponent<TMP_Text>("m_title");
             _value = FindChildComponent<TMP_Text>("m_num");
-            _icon = FindChildComponent<UnityEngine.UI.Image>("icon");
+            _icon = FindChildComponent<UnityEngine.UI.Image>("m_icon");
             _icon.preserveAspect = true;
             UIThemeColor.Bind(_icon, SudokuThemeRole.Accent);
         }

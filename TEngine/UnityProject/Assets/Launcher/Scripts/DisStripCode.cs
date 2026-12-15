@@ -12,14 +12,14 @@ public class DisStripCode : MonoBehaviour
     private void Awake()
     {
         //UnityEngine.Physics
-        RegisterType<Collider>();
-        RegisterType<Collider2D>();
-        RegisterType<Collision>();
-        RegisterType<Collision2D>();
-        RegisterType<CapsuleCollider2D>();
-
-        RegisterType<Rigidbody>();
-        RegisterType<Rigidbody2D>();
+        // RegisterType<Collider>();
+        // RegisterType<Collider2D>();
+        // RegisterType<Collision>();
+        // RegisterType<Collision2D>();
+        // RegisterType<CapsuleCollider2D>();
+        //
+        // RegisterType<Rigidbody>();
+        // RegisterType<Rigidbody2D>();
         
         RegisterType<Ray>();
         RegisterType<Ray2D>();

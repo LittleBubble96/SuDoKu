@@ -18,7 +18,8 @@ namespace GameLogic
         public static UniTask PlayPropAsync(int amount, Vector3 worldPosition, Sprite icon = null) =>
             PlayAsync(false, amount, worldPosition, icon);
 
-        public static async UniTask PlayAsync(bool isCoin, int amount, Vector3 worldPosition, Sprite propIcon = null)
+        public static async UniTask PlayAsync(bool isCoin, int amount, Vector3 worldPosition, Sprite propIcon = null,
+            float durationSeconds = 0f)
         {
             var token = GameModule.Base.GetCancellationTokenOnDestroy();
             var coinView = SudokuPresenter.Coins;
@@ -65,7 +66,8 @@ namespace GameLogic
                 Vector2 start = rect.anchoredPosition;
                 float reveal = isCoin ? GrowSeconds + HoldSeconds : 0f;
                 float duration = reveal + FlySeconds;
-                for (float elapsed = 0; elapsed < duration; elapsed += Time.unscaledDeltaTime)
+                float speed = durationSeconds > 0f ? duration / durationSeconds : 1f;
+                for (float elapsed = 0; elapsed < duration; elapsed += Time.unscaledDeltaTime * speed)
                 {
                     if (isCoin)
                     {

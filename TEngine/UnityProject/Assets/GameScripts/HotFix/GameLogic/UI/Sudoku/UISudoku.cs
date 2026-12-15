@@ -209,7 +209,12 @@ namespace GameLogic
                 if (!Session.IsGiven(cell)) ShowCorrectCellLockedToast();
                 return;
             }
-            if (_game.EnterDigit(cell, digit, _game.NoteMode)) SudokuSettingsManager.Vibrate();
+            bool notes = _game.NoteMode;
+            if (!_game.EnterDigit(cell, digit, notes)) return;
+            SudokuSettingsManager.Vibrate();
+            if (digit == 0) return;
+            if (notes) AudioSystem.Instance.PlayAudio(AudioDefine.btnClick_SFX);
+            else AudioSystem.Instance.PlayDigit(Session, cell);
         }
         private void ShowCorrectCellLockedToast() =>
             ShowToast(LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_correct_locked));

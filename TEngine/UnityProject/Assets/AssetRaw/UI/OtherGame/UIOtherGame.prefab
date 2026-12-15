@@ -760,7 +760,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_Material: {fileID: 0}
-  m_Color: {r: 0.20754719, g: 0.20754719, b: 0.20754719, a: 0.8}
+  m_Color: {r: 0.21698111, g: 0.21698111, b: 0.21698111, a: 0.8}
   m_RaycastTarget: 0
   m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
   m_Maskable: 1
@@ -852,6 +852,7 @@ GameObject:
   - component: {fileID: 7315607340790365098}
   - component: {fileID: 4786180206601987219}
   - component: {fileID: 5418810199903088386}
+  - component: {fileID: 2559379194492140628}
   m_Layer: 5
   m_Name: m_btn
   m_TagString: Untagged
@@ -953,6 +954,14 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   _animTrans: {fileID: 0}
+--- !u!222 &2559379194492140628
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4353877142076462081}
+  m_CullTransparentMesh: 1
 --- !u!1 &4742017407173524263
 GameObject:
   m_ObjectHideFlags: 0

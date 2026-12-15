@@ -14,8 +14,6 @@ namespace GameLogic.Data
     [Serializable]
     public sealed class GameCacheData
     {
-        public const int CurrentVersion = 1;
-        public int version = CurrentVersion;
         public SudokuSaveData sudokuSaveData;
         public SudokuPoolCursor[] sudokuPools;
         public List<SudokuDailySaveData> dailyChallenges = new List<SudokuDailySaveData>();
@@ -40,8 +38,6 @@ namespace GameLogic.Data
         public int signInDays;
         public string signInDate;
         public DailyTaskData dailyTaskData = new DailyTaskData();
-        // 仅兼容旧缓存，读入后合并到 statistics.played，不再单独累计。
-        public int[] difficultyPlayed;
         public SudokuStatisticsData[] statistics = new SudokuStatisticsData[6];
         public GamePropData gamePropData = new GamePropData();
         public GameSettingsData gameSettingsData = new GameSettingsData();

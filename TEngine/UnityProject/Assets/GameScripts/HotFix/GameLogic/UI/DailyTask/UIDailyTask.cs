@@ -38,8 +38,8 @@ namespace GameLogic
             _adButton = CreateWidget<XYButton>(Free + "AdClaimBtn");
             _close = CreateWidget<XYButton>(Dialog + "CloseBtn");
             _mask = CreateWidget<XYButton>("Panel/Close_Btn");
-            _freeButton.OnAddListener(ClaimFree);
-            _adButton.OnAddListener(() => ClaimAdAsync().Forget());
+            _freeButton.OnAddListener(ClaimFree, playClick: false);
+            _adButton.OnAddListener(() => ClaimAdAsync().Forget(), playClick: false);
             _close.OnAddListener(ClosePopup);
             _mask.OnAddListener(ClosePopup);
             _freeText = FindChildComponent<TMP_Text>(Free + "FreeBtn/m_text");
@@ -156,6 +156,7 @@ namespace GameLogic
 
         private static void PlayReward(DailyTaskReward reward, Vector3 coinOrigin, Vector3 tipOrigin)
         {
+            AudioSystem.Instance.PlayAudio(AudioDefine.Reward);
             if (reward.Coins > 0) RewardEffectPlayer.PlayCoinAsync(reward.Coins, coinOrigin).Forget();
             if (reward.Tips > 0) RewardEffectPlayer.PlayPropAsync(reward.Tips, tipOrigin).Forget();
         }

@@ -24,6 +24,7 @@ public sealed partial class ConfSettlement : Luban.BeanBase
         HintPercent = _buf.ReadInt();
         Coins = _buf.ReadInt();
         Tips = _buf.ReadInt();
+        FullScoreSeconds = _buf.ReadInt();
     }
 
     public static ConfSettlement DeserializeConfSettlement(ByteBuf _buf)
@@ -63,6 +64,10 @@ public sealed partial class ConfSettlement : Luban.BeanBase
     /// 提示奖励
     /// </summary>
     public readonly int Tips;
+    /// <summary>
+    /// 满分用时（秒）
+    /// </summary>
+    public readonly int FullScoreSeconds;
    
     public const int __ID__ = -588760334;
     public override int GetTypeId() => __ID__;
@@ -82,6 +87,7 @@ public sealed partial class ConfSettlement : Luban.BeanBase
         + "hintPercent:" + HintPercent + ","
         + "coins:" + Coins + ","
         + "tips:" + Tips + ","
+        + "fullScoreSeconds:" + FullScoreSeconds + ","
         + "}";
     }
 }

@@ -1,4 +1,5 @@
-﻿using TEngine;
+﻿using GameLogic.Sudoku;
+using TEngine;
 
 namespace GameLogic
 {
@@ -19,9 +20,19 @@ namespace GameLogic
 
         public void PlayAudio(string audioPath, float volume = 1f)
         {
+            if (GameModule.Audio.SoundVolume <= .0001f) return;
             GameModule.Audio.Play(AudioType.Sound, audioPath, false, volume, true, true);
         }
         
+        public void PlayDigit(SudokuSession session, int cell)
+        {
+            // 最后一格也会完成行、列、宫，只播放一次通关音。
+            if (session.IsComplete) PlayAudio(AudioDefine.Win);
+            else if (!session.IsLocked(cell)) PlayAudio(AudioDefine.Error);
+            else if (session.CompletedRegions(cell) != SudokuCompletedRegion.None) PlayAudio(AudioDefine.Complete);
+            else PlayAudio(AudioDefine.Fill);
+        }
+
         public void SetMusicVolume(float volume)
         {
             GameModule.Audio.MusicVolume = volume;

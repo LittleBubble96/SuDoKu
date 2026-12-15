@@ -1,4 +1,5 @@
 using System;
+using Newtonsoft.Json;
 
 namespace GameLogic.Data
 {
@@ -10,7 +11,7 @@ namespace GameLogic.Data
         public double bestSeconds, winSeconds, totalSeconds;
         public int bestScore;
 
-        public double WinRate => played == 0 ? 0 : won * 100.0 / played;
-        public double AverageSeconds => won == 0 ? 0 : winSeconds / won;
+        [JsonIgnore] public double WinRate => played == 0 ? 0 : won * 100.0 / played;
+        [JsonIgnore] public double AverageSeconds => won == 0 ? 0 : winSeconds / won;
     }
 }

@@ -52,7 +52,7 @@ namespace GameLogic
             var reward = DailySignInManager.GetReward(day);
             _icon.SetSprite(reward.IsCoin ? "Sudoku_coin_gold" : "Sudoku_icon_hint", cancellationToken: gameObject.GetCancellationTokenOnDestroy());
             if (!reward.IsCoin) UIThemeColor.Bind(_icon, SudokuThemeRole.Accent);
-            _button.OnAddListener(() => claim());
+            _button.OnAddListener(() => claim(), playClick: false);
         }
 
         public void RefreshDisplay(DailySignInManager manager, bool busy)

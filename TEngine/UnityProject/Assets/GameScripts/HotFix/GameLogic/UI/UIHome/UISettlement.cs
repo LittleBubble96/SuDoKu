@@ -25,18 +25,21 @@ namespace GameLogic
         private const float ProgressGrowDuration = .6f;
         private static readonly (string Node, string Key)[] Stats =
         {
-            ("scoreRound", LanguageKey.finish_score),
-            ("timeRound", LanguageKey.finish_time),
-            ("historyHighest", LanguageKey.finish_best_score),
-            ("fastestTime", LanguageKey.statistics_best_time)
+            ("ScoreRoot", LanguageKey.finish_score),
+            ("TimeRoot", LanguageKey.finish_time),
+            ("RecordRoot", LanguageKey.finish_best_score),
+            ("FastestRoot", LanguageKey.statistics_best_time)
         };
         private readonly TMP_Text[] _statLabels = new TMP_Text[Stats.Length];
         private readonly TMP_Text[] _statValues = new TMP_Text[Stats.Length];
-        private GameObject _giftGlow;
+        private UnityEngine.UI.Image _giftGlow;
+        private Vector3 _glowScale;
+        private Sequence _glowTween;
         private RectTransform _progressFill, _lineTemplate;
         private Animation _giftAnimation;
         private string _giftAnimationName;
-        private Tween _progressTween;
+        private Tween _progressTween, _recordTween;
+        private TMP_Text _newRecord;
         private string _progressResultId;
         private int _progressTarget;
         private bool _progressReady;
@@ -56,8 +59,14 @@ namespace GameLogic
             _homeLabel = FindChildComponent<TMP_Text>(Content + "ActionBtn/ReturnBtn/m_text");
             _shareLabel = FindChildComponent<TMP_Text>(Content + "ActionBtn/FightBtn/m_text");
             _animation = new UIPopupAnimation(gameObject.GetComponent<CanvasGroup>(), FindChildComponent<RectTransform>("Center"));
+            _newRecord = FindChildComponent<TMP_Text>(Content + "DataArea/RecordRoot/m_newRecord");
+            const string help = Content + "DataArea/ScoreRoot/m_helpBtn";
+            CreateWidget<XYButton>(help).OnAddListener(() => GameModule.UI.ShowUIAsync<UIScoreInfo>(_context));
+            Theme(help + "/m_icon", SudokuThemeRole.Selected);
             _gift = CreateWidget<XYButton>(GiftArea + "GiftBtn");
-            _giftGlow = FindChild(GiftArea + "GiftBtn/bg_glow").gameObject;
+            _giftGlow = FindChildComponent<UnityEngine.UI.Image>(GiftArea + "GiftBtn/bg_glow");
+            _glowScale = _giftGlow.rectTransform.localScale;
+            _giftGlow.gameObject.SetActive(false);
             _giftAnimation = FindChildComponent<Animation>(GiftArea + "GiftBtn/bg");
             _giftAnimation.playAutomatically = false;
             _progressFill = FindChildComponent<RectTransform>(GiftArea + "progressBg/progressFill");
@@ -73,8 +82,10 @@ namespace GameLogic
             {
                 text.raycastTarget = false; text.enableAutoSizing = true;
                 text.fontSizeMax = text.fontSize; text.fontSizeMin = text.fontSize * .55f;
-                UIThemeColor.Bind(text, SudokuThemeRole.Surface);
+                if (text == _newRecord) text.color = new Color32(255, 210, 73, 255);
+                else UIThemeColor.Bind(text, SudokuThemeRole.Surface);
             }
+            UIThemeColor.Bind(FindChildComponent<TMP_Text>(help + "/m_question"), SudokuThemeRole.Selected);
             Theme("Center/Top/icon", SudokuThemeRole.Accent);
             Theme("Center/Top/icon_outline", SudokuThemeRole.StrongLine);
             Theme("Center/Top/icon_outline2", SudokuThemeRole.Surface);
@@ -83,7 +94,8 @@ namespace GameLogic
                 string path = Content + "DataArea/" + Stats[i].Node;
                 _statLabels[i] = FindChildComponent<TMP_Text>(path + "/m_text");
                 _statValues[i] = FindChildComponent<TMP_Text>(path + "/m_textNum");
-                Theme(path + "/Icon", SudokuThemeRole.Selected);
+                _statValues[i].enableWordWrapping = false;
+                Theme(path + "/m_icon", SudokuThemeRole.Selected);
                 UIThemeColor.Bind(_statLabels[i], SudokuThemeRole.Selected);
             }
             Theme(Content + "AgainGameBtn/bg", SudokuThemeRole.Accent);
@@ -126,6 +138,9 @@ namespace GameLogic
             base.OnRefresh(); _context = UserData as SettlementContext;
             _progressTween?.Kill(false); _progressTween = null;
             _progressReady = false;
+            _recordTween?.Kill();
+            _newRecord.gameObject.SetActive(Result?.newRecord == true);
+            _newRecord.rectTransform.localScale = Vector3.one;
             if (Result != null)
             {
                 _progressTarget = _context.Game.SettlementProgress;
@@ -143,7 +158,9 @@ namespace GameLogic
             _title.text = LocalizationHelper.GetLocalText(LanguageKey.finish_title);
             for (int i = 0; i < Stats.Length; i++)
                 _statLabels[i].text = LocalizationHelper.GetLocalText(Stats[i].Key);
-            _statValues[0].text = Result.score.ToString();
+            _newRecord.text = LocalizationHelper.GetLocalText(LanguageKey.score_record);
+            var rule = _context.Game.Scoring((SudokuDifficulty)Result.difficulty);
+            _statValues[0].text = SudokuUIFormatting.Score(Result.score, rule.MaxScore);
             _statValues[1].text = SudokuUIFormatting.Time(Result.seconds);
             _statValues[2].text = Result.bestScore.ToString();
             _statValues[3].text = SudokuUIFormatting.Time(Result.bestSeconds);
@@ -184,7 +201,7 @@ namespace GameLogic
         {
             bool ready = _progressReady && _progressTween == null && _context.Game.CanClaimSettlementReward;
             _gift.Interactable = ready && !_openingReward;
-            _giftGlow.SetActive(ready);
+            SetGiftGlow(ready);
             string animationName = ready ? "box_jump" : "box_idle";
             if (_giftAnimationName != animationName)
             {
@@ -192,6 +209,28 @@ namespace GameLogic
                 _giftAnimation.Play(animationName);
             }
         }
+
+        private void SetGiftGlow(bool visible)
+        {
+            if (_giftGlow == null || _giftGlow.gameObject.activeSelf == visible) return;
+            _glowTween?.Kill(false);
+            _glowTween = null;
+            _giftGlow.gameObject.SetActive(visible);
+            if (!visible) return;
+
+            var glow = _giftGlow.rectTransform;
+            glow.localScale = _glowScale * .78f;
+            var color = _giftGlow.color;
+            color.a = 0f;
+            _giftGlow.color = color;
+
+            _glowTween = DOTween.Sequence().SetUpdate(true).SetLink(gameObject);
+            _glowTween.Append(_giftGlow.DOFade(1f, .28f).SetEase(DG.Tweening.Ease.InOutSine));
+            _glowTween.Join(glow.DOScale(_glowScale * 1.06f, .28f).SetEase(DG.Tweening.Ease.OutCubic));
+            _glowTween.Append(glow.DOScale(_glowScale, .16f).SetEase(DG.Tweening.Ease.InOutSine));
+            _glowTween.OnKill(() => _glowTween = null);
+        }
+
         private async UniTaskVoid OpenRewardAsync()
         {
             if (_openingReward || Result == null || !_context.Game.CanClaimSettlementReward) return;
@@ -226,7 +265,14 @@ namespace GameLogic
         {
             CompleteInAnimation();
             _progressReady = true;
-            if (IsOpen && Result != null) PlayProgressAnimation();
+            if (!IsOpen || Result == null) return;
+            PlayProgressAnimation();
+            if (Result.newRecord)
+            {
+                _recordTween = _newRecord.rectTransform.DOScale(1.14f, .18f)
+                    .SetEase(DG.Tweening.Ease.OutSine).SetLoops(2, LoopType.Yoyo)
+                    .SetUpdate(true).SetLink(gameObject).OnKill(() => _recordTween = null);
+            }
         });
         protected override void OnOutAnimation() => _animation.PlayOut(CompleteOutAnimation);
         protected override void OnClose()
@@ -234,6 +280,8 @@ namespace GameLogic
             _animation.Reset();
             _progressTween?.Kill(false); _progressTween = null;
             _progressReady = false;
+            SetGiftGlow(false);
+            _recordTween?.Kill();
             _giftAnimation.Stop();
             _giftAnimationName = null;
             base.OnClose();
@@ -241,7 +289,10 @@ namespace GameLogic
         protected override void OnDestroy()
         {
             _progressTween?.Kill(false); _progressTween = null;
-            _animation.Reset(); base.OnDestroy();
+            _glowTween?.Kill(false);
+            _recordTween?.Kill();
+            _animation.Reset();
+            base.OnDestroy();
         }
         private void Theme(string path, SudokuThemeRole role) => UIThemeColor.Bind(FindChildComponent<UnityEngine.UI.Image>(path), role);
     }

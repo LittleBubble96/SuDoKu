@@ -1,11 +1,10 @@
 using System;
 using Cysharp.Threading.Tasks;
+using Newtonsoft.Json;
 using TEngine;
-using UnityEngine;
 
 namespace GameLogic.Data
 {
-    /// <summary>沿用参考工程的 CacheData / JSON / 平台文件系统结构。</summary>
     public sealed class GameCacheManager
     {
         public GameCacheData CacheData { get; private set; } = new GameCacheData();
@@ -31,10 +30,7 @@ namespace GameLogic.Data
                 string json = await _fileSystem.ReadCacheAsync();
                 if (!string.IsNullOrEmpty(json))
                 {
-                    // 在默认数据上覆盖，旧缓存缺少的新开关仍保留默认值。
-                    var data = new GameCacheData();
-                    JsonUtility.FromJsonOverwrite(json, data);
-                    if (data != null && data.version == GameCacheData.CurrentVersion) CacheData = data;
+                    CacheData = JsonConvert.DeserializeObject<GameCacheData>(json) ?? new GameCacheData();
                 }
             }
             catch (Exception error) { Log.Warning("[GameCache] 读取失败，使用初始数据: " + error.Message); }
@@ -43,9 +39,10 @@ namespace GameLogic.Data
         public void Save()
         {
             if (_stopping) return;
-            _pendingJson = JsonUtility.ToJson(CacheData);
+            _pendingJson = JsonConvert.SerializeObject(CacheData);
             if (!_writing) WritePendingAsync().Forget();
         }
+
         private async UniTaskVoid WritePendingAsync()
         {
             _writing = true;
@@ -53,23 +50,35 @@ namespace GameLogic.Data
             {
                 while (_pendingJson != null && !_stopping)
                 {
-                    string json = _pendingJson; _pendingJson = null;
-                    await _fileSystem.WriteCacheAsync(json);
+                    string json = _pendingJson;
+                    _pendingJson = null;
+                    try
+                    {
+                        await _fileSystem.WriteCacheAsync(json);
+                    }
+                    catch (Exception error)
+                    {
+                        Log.Error("[GameCache] 保存失败: " + error.Message);
+                        if (_pendingJson != null) continue;
+                        if (!_stopping) _pendingJson = json;
+                        break;
+                    }
                 }
             }
-            catch (Exception error) { Log.Error("[GameCache] 保存失败: " + error.Message); }
             finally { _writing = false; }
         }
+
         public async UniTask FlushAsync()
         {
             Save();
-            await UniTask.WaitUntil(() => !_writing);
+            if (_writing) await UniTask.WaitUntil(() => !_writing);
+            if (_pendingJson != null) throw new System.IO.IOException("存档尚未写入磁盘。");
         }
         public void FlushOnQuit()
         {
             if (_stopping) return;
             _stopping = true; _pendingJson = null;
-            try { _fileSystem.FlushOnQuit(JsonUtility.ToJson(CacheData)); }
+            try { _fileSystem.FlushOnQuit(JsonConvert.SerializeObject(CacheData)); }
             catch (Exception error) { Log.Error("[GameCache] 退出保存失败: " + error.Message); }
         }
     }

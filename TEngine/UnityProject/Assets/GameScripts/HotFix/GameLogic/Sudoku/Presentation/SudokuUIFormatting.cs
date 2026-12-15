@@ -15,6 +15,9 @@ namespace GameLogic.Sudoku
         public static string Difficulty(SudokuDifficulty difficulty) =>
             LocalizationHelper.GetLocalText(DifficultyKeys[(int)difficulty]);
 
+        public static string Score(int score, int maximum) =>
+            $"{score} <size=68%><alpha=#A8>/ {maximum}</size>";
+
         public static string Time(double elapsed)
         {
             long seconds = (long)System.Math.Max(0, elapsed);

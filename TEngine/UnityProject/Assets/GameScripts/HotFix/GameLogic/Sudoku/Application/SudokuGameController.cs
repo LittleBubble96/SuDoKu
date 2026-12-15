@@ -19,7 +19,8 @@ namespace GameLogic.Sudoku
         private bool _hasActiveGame, _normalValid, _normalComplete;
         private bool _statisticsCounted, _hadMistake;
         private bool _completionProcessed;
-        private int _mistakeCount, _hintCount;
+        private int _mistakeCount, _totalMistakes, _hintCount;
+        public SudokuScoringRules Scoring(SudokuDifficulty difficulty) => _scoring[(int)difficulty];
         private readonly SudokuScoringRules[] _scoring;
         public SudokuSettlementData Settlement => _data.settlement;
         public int SettlementProgress => _data.settlementProgress;
@@ -77,29 +78,17 @@ namespace GameLogic.Sudoku
                 RestorePlayState(saved);
             }
             else Session.BeginLevel(SudokuDifficulty.Quick, 0); // 首页占位，不分配新题、不推进游标。
-            // 合并旧版难度页独立计数；以后只维护一份已玩次数。
-            for (int d = 0; d < 6; d++)
-            {
-                var stats = Statistics.Get((SudokuDifficulty)d);
-                int legacy = _data.difficultyPlayed != null && d < _data.difficultyPlayed.Length ? _data.difficultyPlayed[d] : 0;
-                stats.played = Math.Max(stats.played, Math.Max(legacy, Session.CompletedCount((SudokuDifficulty)d)));
-            }
-            _data.difficultyPlayed = null;
-            InitializePools(saved);
-            foreach (var entry in _data.dailyChallenges)
-                if (entry != null && SudokuDailyRules.TryParseDate(entry.date, out _) && entry.game != null &&
-                    entry.game.difficulty >= 0 && entry.game.difficulty < 6 && entry.game.puzzleIndex >= 0 && !_daily.ContainsKey(entry.date))
-                {
-                    entry.progressPercent = entry.completed ? 100 : Math.Max(0, Math.Min(99, entry.progressPercent));
-                    _daily.Add(entry.date, entry);
-                }
-            if (SudokuDailyRules.TryParseDate(_data.activeDailyDate, out var activeDate) &&
+            InitializePools();
+            IndexDailyRecords();
+            if (SudokuDailyRules.TryParseDate(_data.activeDailyDate, out var activeDate) && activeDate <= Today &&
                 _daily.TryGetValue(_data.activeDailyDate, out var active) && !active.completed)
             {
                 var candidate = NewSession();
-                if (candidate.TryRestoreDaily(active.game))
+                if (candidate.TryRestoreDaily(active.game) && !candidate.IsComplete && !active.game.completionProcessed)
                 {
-                    Session = candidate; IsDaily = _hasActiveGame = true; DailyDate = activeDate;
+                    Session = candidate;
+                    IsDaily = _hasActiveGame = true;
+                    DailyDate = activeDate;
                     RestorePlayState(active.game);
                 }
                 else _data.activeDailyDate = null;
@@ -112,7 +101,6 @@ namespace GameLogic.Sudoku
             var todayChallenge = GetDaily(Today);
             if (todayChallenge?.completed == true)
                 DailyTasks.RecordCompletion(true, Today);
-            if (Trophies.RefreshAwards()) _cache?.Save();
             CheckAdUnlocks(false);
             if (_hasActiveGame) SudokuTelemetry.SetAdRound(this);
             _cache?.Save();
@@ -168,12 +156,35 @@ namespace GameLogic.Sudoku
 
         public bool CanOpenDaily(DateTime date) => SudokuDailyRules.CanStart(date, Today) && GetDaily(date)?.completed != true;
 
-        public int CompletedDays(DateTime month)
+        public int CompletedDays(DateTime month) => Trophies.CompletedDays(month);
+
+        private void IndexDailyRecords()
         {
-            int count = 0;
-            foreach (var entry in _daily.Values)
-                if (entry.completed && SudokuDailyRules.TryParseDate(entry.date, out var date) && date.Year == month.Year && date.Month == month.Month) count++;
-            return count;
+            _daily.Clear();
+            foreach (var entry in _data.dailyChallenges)
+            {
+                if (entry == null || !SudokuDailyRules.TryParseDate(entry.date, out _)) continue;
+                if (_daily.TryGetValue(entry.date, out var previous) && (previous.completed || !entry.completed)) continue;
+                entry.progressPercent = entry.completed ? 100 : Math.Max(0, Math.Min(99, entry.progressPercent));
+                _daily[entry.date] = entry;
+            }
+        }
+
+        public void RefreshDailyCalendar()
+        {
+            if (Trophies.RefreshAwards())
+            {
+                _cache?.Save();
+                GameEvent.Send(EventDefine.SudokuTrophiesChanged);
+            }
+        }
+
+        public void ReconcileDailyProgress()
+        {
+            IndexDailyRecords();
+            bool changed = Trophies.RefreshAwards(reconcile: true);
+            _cache?.Save();
+            if (changed) GameEvent.Send(EventDefine.SudokuTrophiesChanged);
         }
 
         public bool OpenDailyChallenge(DateTime date)
@@ -183,21 +194,34 @@ namespace GameLogic.Sudoku
             if (IsDaily && _hasActiveGame && DailyDate == date) { ReportRoundResume(); return true; }
             var record = GetDaily(date);
             var candidate = NewSession();
-            SudokuDifficulty difficulty;
-            if (record == null)
+            if (record != null && candidate.TryRestoreDaily(record.game) &&
+                !candidate.IsComplete && !record.game.completionProcessed)
             {
-                difficulty = SudokuDailyRules.Difficulty(date);
-                try { candidate.BeginDailyLevel(difficulty, PeekNextIndex(difficulty)); }
-                catch (Exception error) when (error is ArgumentException || error is InvalidOperationException) { SetMessage(error.Message); return false; }
-                record = new SudokuDailySaveData { date = SudokuDailyRules.DateKey(date) };
-                CommitGame(candidate, record, null, difficulty);
-            }
-            else
-            {
-                if (!candidate.TryRestoreDaily(record.game)) return false;
                 CommitGame(candidate, record, record.game);
+                SetMessage("");
+                return true;
             }
-            SetMessage("");
+
+            bool recovering = record != null;
+            SudokuDifficulty? consumedPool = null;
+            try
+            {
+                if (!recovering || !candidate.TryRestartDaily(record.game))
+                {
+                    var difficulty = SudokuDailyRules.Difficulty(date);
+                    candidate.BeginDailyLevel(difficulty, PeekNextIndex(difficulty));
+                    consumedPool = difficulty;
+                }
+            }
+            catch (Exception error) when (error is ArgumentException || error is InvalidOperationException)
+            {
+                SetMessage(error.Message);
+                return false;
+            }
+
+            record ??= new SudokuDailySaveData { date = SudokuDailyRules.DateKey(date) };
+            CommitGame(candidate, record, null, consumedPool);
+            SetMessage(recovering ? "挑战存档异常，已重新开始。" : "");
             return true;
         }
 
@@ -224,7 +248,8 @@ namespace GameLogic.Sudoku
             if (daily != null && !_daily.ContainsKey(daily.date)) { _daily.Add(daily.date, daily); _data.dailyChallenges.Add(daily); }
             if (consumedPool.HasValue)
                 _data.sudokuPools[(int)consumedPool.Value].nextIndex = (candidate.LevelIndex + 1) % candidate.LevelCount(consumedPool.Value);
-            LevelRevision++; ResetPlayState();
+            LevelRevision++;
+            ResetPlayState();
             if (saved != null) RestorePlayState(saved);
             else BeginStatistics();
             SudokuTelemetry.SetAdRound(this);
@@ -241,29 +266,24 @@ namespace GameLogic.Sudoku
             NoteMode = saved.noteMode;
             _statisticsCounted = saved.statisticsCounted; _hadMistake = saved.hadMistake;
             _mistakeCount = Math.Min(MistakeLimit, Math.Max(saved.hadMistake ? 1 : 0, saved.mistakeCount));
+            _totalMistakes = Math.Max(_mistakeCount, saved.totalMistakes);
             _hintCount = Math.Max(0, saved.hintCount); _completionProcessed = saved.completionProcessed;
         }
 
-        private void InitializePools(SudokuSaveData legacy)
+        private void InitializePools()
         {
-            var old = _data.sudokuPools;
-            _data.sudokuPools = new SudokuPoolCursor[6];
-            for (int d = 0; d < 6; d++)
+            var pools = _data.sudokuPools;
+            if (pools == null || pools.Length != _packs.Length)
+                Array.Resize(ref pools, _packs.Length);
+
+            for (int d = 0; d < _packs.Length; d++)
             {
-                int next = 0;
-                var cursor = old != null && d < old.Length ? old[d] : null;
-                if (cursor?.packSignature == _packs[d].Signature && cursor.nextIndex >= 0 && cursor.nextIndex < _packs[d].Count) next = cursor.nextIndex;
-                else if (cursor == null && legacy != null)
-                {
-                    int last = -1;
-                    if (legacy.difficulty == d && legacy.packSignature == _packs[d].Signature && legacy.puzzleIndex >= 0 && legacy.puzzleIndex < _packs[d].Count) last = legacy.puzzleIndex;
-                    var wins = legacy.completed != null && d < legacy.completed.Length ? legacy.completed[d] : null;
-                    if (wins?.packSignature == _packs[d].Signature && wins.indices != null)
-                        foreach (int index in wins.indices) if (index >= 0 && index < _packs[d].Count) last = Math.Max(last, index);
-                    next = (last + 1) % _packs[d].Count;
-                }
-                _data.sudokuPools[d] = new SudokuPoolCursor { packSignature = _packs[d].Signature, nextIndex = next };
+                var cursor = pools[d];
+                if (cursor == null || cursor.packSignature != _packs[d].Signature ||
+                    cursor.nextIndex < 0 || cursor.nextIndex >= _packs[d].Count)
+                    pools[d] = new SudokuPoolCursor { packSignature = _packs[d].Signature };
             }
+            _data.sudokuPools = pools;
         }
 
         public void NextLevel()
@@ -297,7 +317,12 @@ namespace GameLogic.Sudoku
             bool nextWasLocked = d < 5 && !Session.IsUnlocked((SudokuDifficulty)(d + 1));
             var completedBefore = Session.CompletedRegions(cell);
             if (!Session.SetDigit(cell, digit, notes)) return false;
-            if (!notes && digit != 0 && !Session.IsCorrect(cell, digit)) { _hadMistake = true; _mistakeCount++; }
+            if (!notes && digit != 0 && !Session.IsCorrect(cell, digit))
+            {
+                _hadMistake = true;
+                _mistakeCount++;
+                _totalMistakes++;
+            }
             CompleteGame();
             var newlyCompleted = Session.CompletedRegions(cell) & ~completedBefore;
             SaveGameProgress();
@@ -327,7 +352,7 @@ namespace GameLogic.Sudoku
             RoundId = Guid.NewGuid().ToString("N");
             ElapsedSeconds = 0; SelectedCell = -1; NoteMode = false; IsPaused = false;
             _statisticsCounted = _hadMistake = false;
-            _mistakeCount = _hintCount = 0; _completionProcessed = false;
+            _mistakeCount = _totalMistakes = _hintCount = 0; _completionProcessed = false;
         }
         public void SelectCell(int index)
         {
@@ -433,15 +458,16 @@ namespace GameLogic.Sudoku
             Statistics.Complete(Session.Difficulty, ElapsedSeconds, !_hadMistake);
             DailyTasks.RecordCompletion(IsDaily, DailyDate);
             var rule = _scoring[(int)Session.Difficulty];
-            int score = rule.Calculate(ElapsedSeconds, _mistakeCount, _hintCount);
+            int score = rule.Calculate(ElapsedSeconds, _totalMistakes, _hintCount);
             var stats = Statistics.Get(Session.Difficulty);
-            stats.bestScore = Math.Max(stats.bestScore, score);
+            bool newRecord = score > stats.bestScore;
+            if (newRecord) stats.bestScore = score;
             _data.settlement = new SudokuSettlementData
             {
                 id = Guid.NewGuid().ToString("N"), roundId = RoundId, difficulty = (int)Session.Difficulty,
                 score = score, bestScore = stats.bestScore, seconds = ElapsedSeconds,
                 bestSeconds = stats.won > 0 ? stats.bestSeconds : ElapsedSeconds,
-                mistakes = _mistakeCount, hints = _hintCount, daily = IsDaily,
+                mistakes = _totalMistakes, hints = _hintCount, daily = IsDaily, newRecord = newRecord,
                 dailyDate = IsDaily ? SudokuDailyRules.DateKey(DailyDate) : null,
                 coins = rule.Coins, tips = rule.Tips
             };
@@ -483,8 +509,9 @@ namespace GameLogic.Sudoku
         }
         public void SaveGameProgress()
         {
+            bool dailyWin = IsDaily && _hasActiveGame && Session.IsComplete && !GetDaily(DailyDate).completed;
             CaptureActiveGame();
-            bool trophiesChanged = Trophies.RefreshAwards(IsDaily && _completionProcessed ? "challenge_complete" : "reconcile", RoundId);
+            bool trophiesChanged = dailyWin ? Trophies.RefreshAwards(DailyDate, RoundId) : Trophies.RefreshAwards();
             _cache?.Save();
             if (trophiesChanged) GameEvent.Send(EventDefine.SudokuTrophiesChanged);
         }
@@ -496,11 +523,15 @@ namespace GameLogic.Sudoku
             data.roundId = RoundId; data.progressPercent = Session.ProgressPercent;
             data.elapsedSeconds = ElapsedSeconds; data.selectedCell = SelectedCell; data.noteMode = NoteMode;
             data.statisticsCounted = _statisticsCounted; data.hadMistake = _hadMistake;
-            data.mistakeCount = _mistakeCount; data.hintCount = _hintCount; data.completionProcessed = _completionProcessed;
+            data.mistakeCount = _mistakeCount;
+            data.totalMistakes = _totalMistakes;
+            data.hintCount = _hintCount; data.completionProcessed = _completionProcessed;
             if (IsDaily)
             {
                 var record = _daily[SudokuDailyRules.DateKey(DailyDate)];
-                record.game = data; record.completed |= Session.IsComplete; record.progressPercent = Session.ProgressPercent;
+                record.game = data;
+                record.completed |= Session.IsComplete;
+                record.progressPercent = Session.ProgressPercent;
             }
             else
             {
@@ -526,7 +557,7 @@ namespace GameLogic.Sudoku
         {
             GameSDK.BiManager.SudokuRoundComplete.SetData(RoundId, (int)Session.Difficulty, Session.LevelIndex + 1, IsDaily ? "daily" : "normal",
                 IsDaily ? SudokuDailyRules.DateKey(DailyDate) : null,
-                SudokuTelemetry.Milliseconds(ElapsedSeconds), Session.ProgressPercent, _mistakeCount, _hintCount, Settlement.score, _hadMistake ? 0 : 1, Statistics.Get(Session.Difficulty).currentStreak).Report();
+                SudokuTelemetry.Milliseconds(ElapsedSeconds), Session.ProgressPercent, Settlement.mistakes, _hintCount, Settlement.score, _hadMistake ? 0 : 1, Statistics.Get(Session.Difficulty).currentStreak).Report();
         }
 
         private void ReportAbandon(SudokuSaveData saved, bool daily, string date, string reason)
@@ -616,9 +647,11 @@ namespace GameLogic.Sudoku
             DailyDate = default; _data.activeDailyDate = null;
             _data.settlement = _data.settlementReward = null;
             _data.settlementProgress = 0;
-            _data.dailyChallenges.Clear(); _daily.Clear(); InitializePools(null);
+            _data.dailyChallenges.Clear();
+            _daily.Clear();
+            _data.sudokuPools = null;
+            InitializePools();
             Trophies.ClearAwards(); Statistics.Clear();
-            _data.difficultyPlayed = null;
             _data.sudokuPools[0].nextIndex = 1 % _packs[0].Count;
             LevelRevision++; ResetPlayState(); SaveGameProgress(); SetMessage("[GM] 数独进度已重置，仅快速档开放。");
         }

@@ -39,7 +39,8 @@ namespace GameLogic
             _claim = CreateWidget<XYButton>(Content + "ActionBtn/GetBtn");
             _double = CreateWidget<XYButton>(Content + "ActionBtn/GetDoubleBtn");
             _close = CreateWidget<XYButton>("CloseBtn");
-            _claim.OnAddListener(ClaimDirect); _double.OnAddListener(() => ClaimDoubleAsync().Forget());
+            _claim.OnAddListener(ClaimDirect, playClick: false);
+            _double.OnAddListener(() => ClaimDoubleAsync().Forget(), playClick: false);
             _close.OnAddListener(() => GameModule.UI.HideUI<UIReward>());
             foreach (var text in gameObject.GetComponentsInChildren<TMP_Text>(true))
             {
@@ -180,7 +181,9 @@ namespace GameLogic
         }
         private void Grant(bool doubled, string claimMethod = "manual")
         {
-            if (_context?.Game.TryClaimSettlement(_context.Result, doubled, claimMethod) == true) SudokuPresenter.Coins?.PlayGainAnimation();
+            if (_context?.Game.TryClaimSettlement(_context.Result, doubled, claimMethod) != true) return;
+            AudioSystem.Instance.PlayAudio(AudioDefine.Reward);
+            SudokuPresenter.Coins?.PlayGainAnimation();
         }
         private void OnAdStateChanged(string id) { if (id == AdIds.Settlement) RefreshDisplay(); }
         protected override void OnOutAnimation() => _animation.PlayOut(CompleteOutAnimation);

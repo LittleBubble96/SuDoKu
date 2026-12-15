@@ -11,6 +11,7 @@ namespace GameLogic
 {
     public sealed class UIHomeDailyWidget : UIWidget
     {
+        private const int CalendarDays = 42;
         private const string Calendar = "Center/Layout/Content/Panel/Calendar/";
         private const string Panel = "Center/Layout/Content/Panel/";
         private const string Bottom = "Center/Layout/Bottom/Panel/";
@@ -21,11 +22,15 @@ namespace GameLogic
             LanguageKey.daily_weekday_thursday, LanguageKey.daily_weekday_friday, LanguageKey.daily_weekday_saturday, LanguageKey.daily_weekday_sunday
         };
         private readonly TMP_Text[] _weekdayLabels = new TMP_Text[Weekdays.Length];
-        private readonly List<DailyCalendarItem> _days = new List<DailyCalendarItem>(42);
+        private readonly List<DailyCalendarItem> _days = new List<DailyCalendarItem>(CalendarDays);
         private XYButton _previous, _next, _start;
         private TMP_Text _month, _info, _status, _startLabel, _monthProgress;
         private UnityEngine.UI.Image _monthFill;
-        private GameObject _statusDot;
+        private GameObject _statusDot, _trophyLock;
+        private UnityEngine.UI.Image _trophyIcon;
+        private Sprite _sprite;
+        private string _requestedIcon;
+        private int _iconVersion;
         private DateTime _lastToday;
         private bool _opening, _openingTrophies;
         public DateTime SelectedDate { get; private set; }
@@ -41,6 +46,9 @@ namespace GameLogic
             _trophyDescription = FindChildComponent<TMP_Text>(Top + "m_des1");
             _trophyUnlockDescription = FindChildComponent<TMP_Text>(Top + "m_des2");
             _trophyName = FindChildComponent<TMP_Text>(Top + "m_title");
+            _trophyIcon = FindChildComponent<UnityEngine.UI.Image>(Top + "Trophy/icon");
+            _trophyIcon.enabled = false;
+            _trophyLock = FindChild(Top + "Trophy/LockBg").gameObject;
             _previous = CreateWidget<XYButton>(Panel + "Left/Btn");
             _next = CreateWidget<XYButton>(Panel + "Right/Btn");
             _previous.OnAddListener(() => MoveMonth(-1));
@@ -71,7 +79,7 @@ namespace GameLogic
             template.gameObject.SetActive(false);
             var grid = template.parent.GetComponent<UnityEngine.UI.GridLayoutGroup>();
             if (grid != null) { grid.constraint = UnityEngine.UI.GridLayoutGroup.Constraint.FixedColumnCount; grid.constraintCount = 7; }
-            for (int i = 0; i < 42; i++)
+            for (int i = 0; i < CalendarDays; i++)
             {
                 var item = CreateWidgetByPrefab<DailyCalendarItem>(template.gameObject, template.parent);
                 item.gameObject.name = "CalendarDay" + i;
@@ -83,6 +91,7 @@ namespace GameLogic
         {
             base.RegisterEvent();
             AddUIEvent(EventDefine.SudokuStateChanged, RefreshDisplay);
+            AddUIEvent(EventDefine.SudokuTrophiesChanged, RefreshDisplay);
             AddUIEvent(LocalizationModule.Event_LanguageChanged, RefreshDisplay);
         }
 
@@ -91,7 +100,8 @@ namespace GameLogic
         public void SelectDate(DateTime date)
         {
             if (!SudokuDailyRules.CanStart(date, SudokuPresenter.Current.Today)) return;
-            SelectedDate = date.Date; ViewedMonth = SudokuDailyRules.Month(date);
+            SelectedDate = date.Date;
+            ViewedMonth = SudokuDailyRules.Month(date);
             RefreshDisplay();
         }
 
@@ -109,8 +119,9 @@ namespace GameLogic
         public void RefreshDisplay()
         {
             var game = SudokuPresenter.Current;
-            if (game == null || _days.Count != 42) return;
+            if (game == null || _days.Count != CalendarDays) return;
             _lastToday = game.Today;
+            game.RefreshDailyCalendar();
             var record = game.GetDaily(SelectedDate);
             bool completed = record?.completed == true;
             _month.text = string.Format(LocalizationHelper.GetLocalText(LanguageKey.daily_calendar_month), ViewedMonth.Year, ViewedMonth.Month);
@@ -118,7 +129,7 @@ namespace GameLogic
                 _weekdayLabels[i].text = LocalizationHelper.GetLocalText(Weekdays[i]);
             int offset = SudokuDailyRules.MondayOffset(ViewedMonth);
             var first = ViewedMonth.AddDays(-offset);
-            for (int i = 0; i < 42; i++)
+            for (int i = 0; i < CalendarDays; i++)
             {
                 var date = first.AddDays(i);
                 _days[i].Refresh(date, date.Month == ViewedMonth.Month && date.Year == ViewedMonth.Year, _lastToday, SelectedDate, game.GetDaily(date), SelectDate);
@@ -128,19 +139,65 @@ namespace GameLogic
             _status.text = completed ? LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_complete) : record == null ? "0%" :
                 string.Format(LocalizationHelper.GetLocalText(LanguageKey.daily_progress), record.progressPercent);
             _statusDot.SetActive(record != null);
-            _startLabel.text = LocalizationHelper.GetLocalText(completed ? LanguageKey.sudoku_ui_complete : record == null ? LanguageKey.challenge_btn :
-                SelectedDate == _lastToday ? LanguageKey.daily_continue_today : LanguageKey.continue_btn);
+            string startKey = LanguageKey.challenge_btn;
+            if (completed) startKey = LanguageKey.sudoku_ui_complete;
+            else if (record != null)
+                startKey = SelectedDate == _lastToday ? LanguageKey.daily_continue_today : LanguageKey.continue_btn;
+            _startLabel.text = LocalizationHelper.GetLocalText(startKey);
             _start.Interactable = !_opening && !SudokuPresenter.IsNavigating && game.CanOpenDaily(SelectedDate);
             _previous.Interactable = ViewedMonth > SudokuDailyRules.FirstDate;
             _next.Interactable = ViewedMonth < SudokuDailyRules.Month(_lastToday);
-            int wins = game.CompletedDays(ViewedMonth), days = DateTime.DaysInMonth(ViewedMonth.Year, ViewedMonth.Month);
+            var trophy = game.Trophies.GetForMonth(ViewedMonth.Year, ViewedMonth.Month);
+            int wins = trophy?.CompletedDays ?? game.CompletedDays(ViewedMonth);
+            int days = trophy?.RequiredDays ?? DateTime.DaysInMonth(ViewedMonth.Year, ViewedMonth.Month);
             _monthProgress.text = wins + "/" + days;
-            _monthFill.fillAmount = wins / (float)days;
+            _monthFill.fillAmount = Mathf.Clamp01(wins / (float)days);
             _title.text = LocalizationHelper.GetLocalText(LanguageKey.daily_challenge);
             _trophyGalleryLabel.text = LocalizationHelper.GetLocalText(LanguageKey.daily_trophy_hall);
             _trophyDescription.text = LocalizationHelper.GetLocalText(LanguageKey.daily_monthly_trophy);
-            _trophyUnlockDescription.text = LocalizationHelper.GetLocalText(LanguageKey.daily_trophy_unlock_desc);
-            _trophyName.text = LocalizationHelper.GetLocalText(LanguageKey.daily_trophy_leo);
+            _trophyUnlockDescription.text = trophy == null ? "" : LocalizationHelper.GetLocalText(trophy.Config.DescriptionKey);
+            _trophyName.text = trophy == null ? "" : LocalizationHelper.GetLocalText(trophy.Config.NameKey);
+            _trophyLock.SetActive(trophy != null && !trophy.IsObtained);
+            if (_requestedIcon != trophy?.Icon)
+            {
+                _requestedIcon = trophy?.Icon;
+                _trophyIcon.enabled = false;
+                int version = ++_iconVersion;
+                if (_requestedIcon != null) LoadIconAsync(_requestedIcon, version).Forget();
+            }
+        }
+
+        private async UniTaskVoid LoadIconAsync(string location, int version)
+        {
+            Sprite asset = null;
+            try
+            {
+                asset = await GameModule.Resource.LoadAssetAsync<Sprite>(location, gameObject.GetCancellationTokenOnDestroy());
+                if (version != _iconVersion) return;
+                if (asset == null) throw new InvalidOperationException("奖杯图标加载失败: " + location);
+                if (_sprite != null) GameModule.Resource.UnloadAsset(_sprite);
+                _sprite = asset;
+                asset = null;
+                _trophyIcon.sprite = _sprite;
+                _trophyIcon.enabled = true;
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error)
+            {
+                if (version == _iconVersion) _requestedIcon = null;
+                Debug.LogException(error);
+            }
+            finally
+            {
+                if (asset != null) GameModule.Resource.UnloadAsset(asset);
+            }
+        }
+
+        protected override void OnDestroy()
+        {
+            _iconVersion++;
+            if (_sprite != null) GameModule.Resource.UnloadAsset(_sprite);
+            base.OnDestroy();
         }
 
         protected override void OnUpdate()
@@ -155,7 +212,8 @@ namespace GameLogic
         private async UniTaskVoid StartAsync()
         {
             if (_opening) return;
-            _opening = true; RefreshDisplay();
+            _opening = true;
+            RefreshDisplay();
             try { await SudokuPresenter.StartDailyChallengeAsync(SelectedDate); }
             catch (Exception error) { Debug.LogException(error); }
             finally { _opening = false; if (OwnerWindow.IsOpen) RefreshDisplay(); }

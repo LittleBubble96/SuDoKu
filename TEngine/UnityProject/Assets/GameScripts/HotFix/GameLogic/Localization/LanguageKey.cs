@@ -246,5 +246,21 @@ namespace GameLogic.Localization
         public const string sudoku_ui_errors = "sudoku_ui_errors";
         public const string sudoku_ui_all_notes = "sudoku_ui_all_notes";
         public const string sudoku_ui_correct_locked = "sudoku_ui_correct_locked";
+        public const string statistics_best_score = "statistics_best_score";
+        public const string score_details = "score_details";
+        public const string score_rules = "score_rules";
+        public const string score_max = "score_max";
+        public const string score_base = "score_base";
+        public const string score_bonus = "score_bonus";
+        public const string score_mistakes = "score_mistakes";
+        public const string score_hints = "score_hints";
+        public const string score_per_error = "score_per_error";
+        public const string score_per_hint = "score_per_hint";
+        public const string score_up_to = "score_up_to";
+        public const string score_points = "score_points";
+        public const string score_speed_rule = "score_speed_rule";
+        public const string score_cost_rule = "score_cost_rule";
+        public const string score_revive_rule = "score_revive_rule";
+        public const string score_record = "score_record";
     }
 }

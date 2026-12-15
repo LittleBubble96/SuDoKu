@@ -88,6 +88,7 @@ namespace GameLogic
             var context = UserData as Context;
             _game = context?.Game ?? (UserData as SudokuContext)?.Game ?? SudokuPresenter.Current;
             if (_game == null) return;
+            _game.RefreshDailyCalendar();
             SelectedYear = ClosestYear(context?.Year ?? _game.Today.Year);
             _loadError = null;
             _scroll.StopMovement(); _scroll.verticalNormalizedPosition = 1;
@@ -171,7 +172,11 @@ namespace GameLogic
         }
         protected override void OnUpdate()
         {
-            if (IsOpen && _game != null && _lastToday != _game.Today) RefreshDisplay();
+            if (!IsOpen || _game == null || _lastToday == _game.Today) return;
+            bool viewingCurrentYear = SelectedYear == _lastToday.Year;
+            _game.RefreshDailyCalendar();
+            if (viewingCurrentYear) SelectedYear = ClosestYear(_game.Today.Year);
+            RefreshDisplay();
         }
         private int ClosestYear(int year)
         {

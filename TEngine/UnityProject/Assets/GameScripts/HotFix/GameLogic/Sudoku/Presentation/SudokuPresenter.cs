@@ -65,6 +65,7 @@ namespace GameLogic.Sudoku
                     else home.SelectTab(0);
                     await home.WaitForContentAsync(token);
                     token.ThrowIfCancellationRequested();
+                    GameModule.UI.CloseUI<UIScoreInfo>();
                     GameModule.UI.CloseUI<UIReward>();
                     GameModule.UI.CloseUI<UISettlement>();
                     game.TryClaimSettlement(game.Settlement, false);
@@ -194,6 +195,7 @@ namespace GameLogic.Sudoku
                         await UniTask.WaitUntil(() => !popup.IsOpen, cancellationToken: token);
                     }
                     GameModule.UI.CloseUI<UIHome>();
+                    GameModule.UI.CloseUI<UIScoreInfo>();
                     GameModule.UI.CloseUI<UIReward>();
                     GameModule.UI.CloseUI<UISettlement>();
                     Coins?.RefreshView();

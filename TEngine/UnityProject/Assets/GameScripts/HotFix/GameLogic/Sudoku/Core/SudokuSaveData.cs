@@ -27,7 +27,7 @@ namespace GameLogic.Sudoku
         // 与对局快照一起保存；旧对局默认不纳入新统计，也不会补算历史成绩。
         public bool statisticsCounted;
         public bool hadMistake;
-        public int mistakeCount, hintCount;
+        public int mistakeCount, totalMistakes, hintCount;
         public bool completionProcessed;
     }
 }

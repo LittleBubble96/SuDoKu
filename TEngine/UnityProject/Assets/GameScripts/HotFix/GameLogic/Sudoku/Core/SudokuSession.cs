@@ -246,11 +246,37 @@ namespace GameLogic.Sudoku
 
         public bool TryRestoreDaily(SudokuSaveData data) => TryRestoreBoard(data, true);
 
+        public bool TryRestartDaily(SudokuSaveData data)
+        {
+            if (data == null || data.difficulty < 0 || data.difficulty >= _packs.Length || data.puzzleIndex < 0)
+                return false;
+
+            var difficulty = (SudokuDifficulty)data.difficulty;
+            var pack = _packs[data.difficulty];
+            if (data.packSignature == pack.Signature && data.puzzleIndex < pack.Count)
+            {
+                BeginDailyLevel(difficulty, data.puzzleIndex);
+                return true;
+            }
+
+            // 换题库后仍可从存档里的原始题面重开。
+            if (data.puzzle?.Length != SudokuBoard.CellCount || Array.IndexOf(data.puzzle, 0) < 0) return false;
+            return TryRestoreDaily(new SudokuSaveData
+            {
+                difficulty = data.difficulty,
+                puzzleIndex = data.puzzleIndex,
+                packSignature = data.packSignature,
+                puzzle = data.puzzle,
+                values = data.puzzle,
+                notes = new int[SudokuBoard.CellCount]
+            });
+        }
+
         private bool TryRestoreBoard(SudokuSaveData data, bool daily)
         {
             if (data == null || data.difficulty < 0 || data.difficulty > 5 || (!daily && !IsUnlocked((SudokuDifficulty)data.difficulty))) return false;
             var pack = _packs[data.difficulty];
-            if (data.puzzleIndex < 0 || data.values?.Length != 81 || data.notes?.Length != 81) return false;
+            if (data.puzzleIndex < 0 || data.values?.Length != SudokuBoard.CellCount || data.notes?.Length != SudokuBoard.CellCount) return false;
             byte[] puzzle;
             if (daily && data.puzzle?.Length == 81)
             {
@@ -263,7 +289,7 @@ namespace GameLogic.Sudoku
                 puzzle = pack.GetPuzzle(data.puzzleIndex);
             }
             for (int i = 0; i < 81; i++)
-                if (data.values[i] < 0 || data.values[i] > 9 || (puzzle[i] != 0 && data.values[i] != puzzle[i]) || (data.notes[i] & ~1022) != 0) return false;
+                if (data.values[i] < 0 || data.values[i] > 9 || (puzzle[i] != 0 && data.values[i] != puzzle[i]) || (data.notes[i] & ~SudokuBoard.AllDigits) != 0) return false;
             try { BeginPuzzle((SudokuDifficulty)data.difficulty, data.puzzleIndex, puzzle, data.packSignature, !daily); }
             catch (InvalidOperationException) { return false; }
             IsComplete = true;

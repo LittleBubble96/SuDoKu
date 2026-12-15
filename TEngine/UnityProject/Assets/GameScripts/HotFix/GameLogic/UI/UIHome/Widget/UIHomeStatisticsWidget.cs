@@ -21,17 +21,19 @@ namespace GameLogic
         {
             LanguageKey.statistics_games_played, LanguageKey.statistics_games_won,
             LanguageKey.statistics_win_rate, LanguageKey.statistics_mistake_free_wins,
+            LanguageKey.statistics_best_score,
             LanguageKey.statistics_best_time, LanguageKey.statistics_average_time,
             LanguageKey.statistics_total_time, LanguageKey.statistics_current_streak, LanguageKey.statistics_best_streak
         };
         private static readonly string[] RowIcons =
         {
             "Sudoku_icon_stat_games", "Sudoku_icon_trophy", "Sudoku_icon_stat_win_rate", "Sudoku_icon_stat_perfect_win",
+            "Sudoku_icon_trophy",
             "Sudoku_icon_stat_best_time", "Sudoku_icon_clock", "Sudoku_icon_stat_total_time",
             "Sudoku_icon_stat_current_streak", "Sudoku_icon_stat_longest_streak"
         };
         private readonly List<StatisticsTabItem> _tabs = new List<StatisticsTabItem>(6);
-        private readonly List<StatisticsItem> _rows = new List<StatisticsItem>(9);
+        private readonly List<StatisticsItem> _rows = new List<StatisticsItem>(RowKeys.Length);
         private readonly List<TMP_Text> _sectionTitles = new List<TMP_Text>(3);
         private RectTransform _tabsRoot, _content, _handle;
         private TMP_Text _title;
@@ -77,7 +79,7 @@ namespace GameLogic
             titleTemplate.gameObject.SetActive(false);
             rowTemplate.gameObject.SetActive(false);
             int row = 0;
-            int[] sectionSizes = { 4, 3, 2 };
+            int[] sectionSizes = { 5, 3, 2 };
             for (int section = 0; section < sectionSizes.Length; section++)
             {
                 var title = Object.Instantiate(titleTemplate.gameObject, _content);
@@ -86,8 +88,23 @@ namespace GameLogic
                 _sectionTitles.Add(title.transform.Find("m_title").GetComponent<TMP_Text>());
                 for (int i = 0; i < sectionSizes[section]; i++, row++)
                 {
-                    var item = CreateWidgetByPrefab<StatisticsItem>(rowTemplate.gameObject, _content);
-                    item.gameObject.name = "StatisticsItem" + row;
+                    StatisticsItem item;
+                    if (RowKeys[row] == LanguageKey.statistics_best_score)
+                    {
+                        var score = _content.Find("ScoreRoot");
+                        score.SetAsLastSibling();
+                        item = CreateWidget<StatisticsItem>(score.gameObject);
+                        var help = score.Find("m_helpBtn");
+                        UIThemeColor.Bind(help.Find("m_icon").GetComponent<UnityEngine.UI.Image>(), SudokuThemeRole.Accent);
+                        UIThemeColor.Bind(help.Find("m_question").GetComponent<TMP_Text>(), SudokuThemeRole.Accent);
+                        CreateWidget<XYButton>(help.gameObject).OnAddListener(() =>
+                            GameModule.UI.ShowUIAsync<UIScoreInfo>(SelectedDifficulty));
+                    }
+                    else
+                    {
+                        item = CreateWidgetByPrefab<StatisticsItem>(rowTemplate.gameObject, _content);
+                        item.gameObject.name = "StatisticsItem" + row;
+                    }
                     item.Init(RowKeys[row], RowIcons[row]);
                     _rows.Add(item);
                 }
@@ -119,7 +136,7 @@ namespace GameLogic
 
         public void RefreshDisplay()
         {
-            if (_tabs.Count != 6 || _rows.Count != 9) return;
+            if (_tabs.Count != 6 || _rows.Count != RowKeys.Length) return;
             _title.text = LocalizationHelper.GetLocalText(LanguageKey.statistics_title);
             for (int i = 0; i < _tabs.Count; i++) _tabs[i].RefreshDisplay(SelectedDifficulty);
             for (int i = 0; i < _sectionTitles.Count; i++)
@@ -128,7 +145,8 @@ namespace GameLogic
             string[] values =
             {
                 data.played.ToString(), data.won.ToString(), data.WinRate.ToString("0.#", CultureInfo.InvariantCulture) + "%",
-                data.perfectWins.ToString(), data.won == 0 ? "00:00" : SudokuUIFormatting.Time(data.bestSeconds),
+                data.perfectWins.ToString(), SudokuUIFormatting.Score(data.bestScore, SudokuPresenter.Current.Scoring(SelectedDifficulty).MaxScore),
+                data.won == 0 ? "00:00" : SudokuUIFormatting.Time(data.bestSeconds),
                 data.won == 0 ? "00:00" : SudokuUIFormatting.Time(data.AverageSeconds), SudokuUIFormatting.Time(data.totalSeconds),
                 data.currentStreak.ToString(), data.bestStreak.ToString()
             };
