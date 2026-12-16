@@ -56,8 +56,9 @@ namespace GameLogic
             _select = select;
         }
 
-        public void RefreshDisplay(SudokuSession session, SudokuDifficulty selected)
+        public void RefreshDisplay(SudokuGameController game, SudokuDifficulty selected)
         {
+            var session = game.Session;
             bool unlocked = session.IsUnlocked(_difficulty);
             bool isSelected = unlocked && selected == _difficulty;
             int completed = unlocked ? 0 : Math.Min(SudokuSession.RequiredCompletions,
@@ -68,7 +69,7 @@ namespace GameLogic
             _selectRoot.SetActive(isSelected);
             _title.text = SudokuUIFormatting.Difficulty(_difficulty);
             if (unlocked)
-                _description.text = string.Format(LocalizationHelper.GetLocalText(LanguageKey.home_new_game_completed), session.CompletedCount(_difficulty));
+                _description.text = string.Format(LocalizationHelper.GetLocalText(LanguageKey.home_new_game_completed), game.Statistics.Get(_difficulty).won);
             else
             {
                 var previous = (SudokuDifficulty)((int)_difficulty - 1);

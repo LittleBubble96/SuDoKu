@@ -28,7 +28,8 @@ namespace GameLogic
         private UIHomeSettingWidget _settings;
         private UIHomeStatisticsWidget _statistics;
         private DateTime? _pendingDailyDate;
-        private bool _loading;
+        private readonly int[] _loadingVersion = new int[TabNames.Length];
+        private CanvasGroup _contentInput;
         private Exception _loadError;
         public int SelectedTab { get; private set; }
         private int ContentIndex => SelectedTab;
@@ -40,6 +41,8 @@ namespace GameLogic
         {
             base.ScriptGenerator();
             _content = FindChild("Panel/Content");
+            if (!_content.TryGetComponent(out _contentInput))
+                _contentInput = _content.gameObject.AddComponent<CanvasGroup>();
             var background = gameObject.GetComponent<UnityEngine.UI.Image>();
             UIThemeColor.Bind(background, SudokuThemeRole.Background);
             for (int i = 0; i < TabNames.Length; i++)
@@ -79,12 +82,13 @@ namespace GameLogic
             SudokuPresenter.Current.SetWindowActive(false);
             SudokuPresenter.Coins.RefreshView();
             RefreshLabels();
-            SelectTab(SelectedTab);
+            ShowTab(SelectedTab);
             AutoShowSignInAsync(CloseToken).Forget();
         }
 
         protected override void OnClose()
         {
+            _pendingDailyDate = null;
             GameModule.UI.CloseUI<UIDailySignIn>();
             GameModule.UI.CloseUI<UIDailyTask>();
             GameModule.UI.CloseUI<UIPalette>();
@@ -107,6 +111,14 @@ namespace GameLogic
         public void SelectTab(int index)
         {
             if (index < 0 || index >= TabNames.Length || !IsOpen) return;
+            if (index == SelectedTab && !_pendingDailyDate.HasValue && _loadError == null &&
+                (IsContentReady || _loadingVersion[index] == OpenVersion)) return;
+            ShowTab(index);
+        }
+
+        private void ShowTab(int index)
+        {
+            if (index != 1) _pendingDailyDate = null;
             SelectedTab = index;
             _loadError = null;
             for (int i = 0; i < TabNames.Length; i++)
@@ -115,8 +127,12 @@ namespace GameLogic
                 _tabIcons[i].SetRole(role);
                 _tabColors[i].SetRole(role);
             }
-            RefreshContent();
-            if (!IsContentReady) LoadContentAsync(CloseToken).Forget();
+            if (IsContentReady) RefreshContent();
+            else
+            {
+                _contentInput.blocksRaycasts = false;
+                LoadContentAsync(CloseToken).Forget();
+            }
         }
 
         public void SelectDailyDate(DateTime date)
@@ -127,30 +143,26 @@ namespace GameLogic
 
         private void RefreshContent()
         {
-            if (_home != null)
+            _contentInput.blocksRaycasts = true;
+            SetVisible(_home, SelectedTab == 0);
+            SetVisible(_daily, SelectedTab == 1);
+            SetVisible(_statistics, SelectedTab == 2);
+            SetVisible(_settings, SelectedTab == 3);
+            switch (SelectedTab)
             {
-                _home.Visible = ContentIndex == 0;
-                if (_home.Visible) _home.RefreshDisplay();
+                case 0: _home.RefreshDisplay(); break;
+                case 1:
+                    _daily.RefreshDisplayForDate(_pendingDailyDate);
+                    _pendingDailyDate = null;
+                    break;
+                case 2: _statistics.RefreshDisplay(); break;
+                case 3: _settings.RefreshDisplay(); break;
             }
-            if (_daily != null)
-            {
-                _daily.Visible = SelectedTab == 1;
-                if (_daily.Visible)
-                {
-                    if (_pendingDailyDate.HasValue) { _daily.SelectDate(_pendingDailyDate.Value); _pendingDailyDate = null; }
-                    _daily.RefreshDisplay();
-                }
-            }
-            if (_statistics != null)
-            {
-                _statistics.Visible = ContentIndex == 2;
-                if (_statistics.Visible) _statistics.RefreshDisplay();
-            }
-            if (_settings != null)
-            {
-                _settings.Visible = ContentIndex == 3;
-                if (_settings.Visible) _settings.RefreshDisplay();
-            }
+        }
+
+        private static void SetVisible(UIWidget page, bool visible)
+        {
+            if (page != null && page.Visible != visible) page.Visible = visible;
         }
 
         private void RefreshLabels()
@@ -160,34 +172,43 @@ namespace GameLogic
 
         private async UniTaskVoid LoadContentAsync(CancellationToken token)
         {
-            if (_loading) return;
-            _loading = true;
-            _loadError = null;
             int page = ContentIndex;
             int openVersion = OpenVersion;
+            if (_loadingVersion[page] == openVersion) return;
+            _loadingVersion[page] = openVersion;
             GameObject instance = null;
             try
             {
                 instance = await GameModule.Resource.LoadGameObjectAsync(ContentLocations[page], _content, token);
                 token.ThrowIfCancellationRequested();
-                if (!IsOpen || openVersion != OpenVersion) return;
+                if (!IsOpen || openVersion != OpenVersion || page != SelectedTab) return;
                 if (instance == null) throw new InvalidOperationException("首页内容预制体加载失败。");
                 instance.name = ContentLocations[page];
-                if (page == 1) _daily = CreateWidget<UIHomeDailyWidget>(instance, ContentIndex == 1);
-                else if (page == 2) _statistics = CreateWidget<UIHomeStatisticsWidget>(instance, ContentIndex == 2);
-                else if (page == 3) _settings = CreateWidget<UIHomeSettingWidget>(instance, ContentIndex == 3);
-                else _home = CreateWidget<UIHomeHomeWidget>(instance, ContentIndex == 0);
+                if (page == 1) _daily = CreateWidget<UIHomeDailyWidget>(instance);
+                else if (page == 2) _statistics = CreateWidget<UIHomeStatisticsWidget>(instance);
+                else if (page == 3) _settings = CreateWidget<UIHomeSettingWidget>(instance);
+                else _home = CreateWidget<UIHomeHomeWidget>(instance);
                 instance = null; // 由窗口和 Widget 生命周期持有。
                 RefreshContent();
             }
             catch (OperationCanceledException) { }
-            catch (Exception error) { if (page == ContentIndex) _loadError = error; Debug.LogException(error); }
+            catch (Exception error)
+            {
+                if (openVersion == OpenVersion && page == SelectedTab)
+                {
+                    _loadError = error;
+                    _contentInput.blocksRaycasts = true;
+                }
+                Debug.LogException(error);
+            }
             finally
             {
-                if (instance != null) UnityEngine.Object.Destroy(instance);
-                _loading = false;
-                // 旧打开周期取消时，新一轮打开可能正在等待它结束。
-                if (IsOpen && !IsContentReady && _loadError == null) LoadContentAsync(CloseToken).Forget();
+                if (instance != null)
+                {
+                    instance.SetActive(false);
+                    UnityEngine.Object.Destroy(instance);
+                }
+                if (_loadingVersion[page] == openVersion) _loadingVersion[page] = 0;
             }
         }
 

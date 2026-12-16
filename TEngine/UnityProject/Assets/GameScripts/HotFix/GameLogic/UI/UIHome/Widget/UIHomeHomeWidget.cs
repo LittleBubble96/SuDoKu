@@ -55,10 +55,9 @@ namespace GameLogic
             AddUIEvent(LocalizationModule.Event_LanguageChanged, RefreshDisplay);
         }
 
-        protected override void OnRefresh() { base.OnRefresh(); RefreshDisplay(); }
-
         public void RefreshDisplay()
         {
+            if (!Visible) return;
             var game = SudokuPresenter.Current;
             if (game == null) return;
             _continueInfo.text = SudokuUIFormatting.Difficulty(game.NormalDifficulty) + " · " + SudokuUIFormatting.Time(game.NormalIsComplete ? 0 : game.NormalElapsedSeconds);

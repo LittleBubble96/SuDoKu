@@ -12,5 +12,8 @@
         public const int CoinViewChanged = 26102207;
         public const int CoinViewAnimationStarted = 26102208;
         public const int SudokuSettingsChanged = 26102209;
+        public const int SudokuSelectionChanged = 26102210;
+        public const int SudokuNoteModeChanged = 26102211;
+        public const int SudokuCellNotesChanged = 26102212;
     }
 }

@@ -12,6 +12,8 @@ namespace GameLogic
         private Canvas _canvas;
         private Rect _lastBounds;
         private float _lastScale;
+        private int _screenWidth, _screenHeight;
+        private bool? _paused;
         private readonly Vector2[] _lineSizes = new Vector2[10];
         // 每圈先变浅色再恢复，随后播放外一圈。单位：秒。
         private const float CompletionFadeIn = 0.06f;
@@ -79,11 +81,23 @@ namespace GameLogic
             _game = game;
             _levelRevision = game.LevelRevision;
             for (int i = 0; i < _cells.Count; i++) _cells[i].Refresh(game.Session, i, game.SelectedCell, game.CanInteract);
+            if (_paused == game.IsPaused) return;
+            _paused = game.IsPaused;
             foreach (var cell in _cells) cell.Visible = !game.IsPaused;
+        }
+
+        internal void RefreshCellNotes(int index) =>
+            _cells[index].RefreshHighlight(_game.Session, index, _game.SelectedCell);
+
+        internal void RefreshSelection()
+        {
+            for (int i = 0; i < _cells.Count; i++)
+                _cells[i].RefreshHighlight(_game.Session, i, _game.SelectedCell);
         }
         protected override void OnUpdate()
         {
-            LayoutBoard();
+            if (rectTransform.hasChanged || _screenWidth != Screen.width || _screenHeight != Screen.height ||
+                !Mathf.Approximately(_lastScale, _canvas.scaleFactor)) LayoutBoard();
             if (!_wavePlaying) return;
             if (!CanAnimate(_game)) { StopCompletion(); return; }
             _waveElapsed += Time.unscaledDeltaTime;
@@ -148,6 +162,9 @@ namespace GameLogic
             float scale = _canvas.scaleFactor;
             if (bounds.width <= 0 || bounds.height <= 0 || scale <= 0) return;
 
+            rectTransform.hasChanged = false;
+            _screenWidth = Screen.width;
+            _screenHeight = Screen.height;
             // 棋盘原点也可能落在半像素处，按屏幕坐标对齐线条边缘。
             var camera = _canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : _canvas.worldCamera;
             Vector2 origin = RectTransformUtility.WorldToScreenPoint(camera,

@@ -22,19 +22,18 @@ namespace GameLogic
             storage.SetActive(false);
         }
 
-        public NoteItem Rent(Transform parent)
+        public NoteItem Rent(Transform parent, int digit)
         {
             var item = _unused.Count > 0 ? _unused.Pop() :
                 _owner.CreateWidgetByPrefab<NoteItem>(_template, _storage, false);
             item.transform.SetParent(parent, false);
-            item.transform.SetAsLastSibling();
+            item.SetDigit(digit);
             return item;
         }
 
         public void Return(NoteItem item)
         {
             item.Visible = false;
-            item.ResetDisplay();
             item.transform.SetParent(_storage, false);
             _unused.Push(item);
         }

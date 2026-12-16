@@ -110,10 +110,12 @@ namespace GameLogic.Sudoku
                 return true;
             }
             if (_board[index] == digit && _notes[index] == 0) return false;
-            RememberUndo();
+            // 正确数字永久锁定，前一帧快照修正后与当前棋盘完全相同。
+            bool locked = digit != 0 && IsCorrect(index, digit);
+            if (!locked) RememberUndo();
             _board[index] = (byte)digit; _notes[index] = 0;
             if (digit != 0) foreach (int peer in SudokuBoard.Peers[index]) _notes[peer] &= ~(1 << digit);
-            if (digit != 0 && IsCorrect(index, digit))
+            if (locked)
             {
                 // A correct placement stays fixed in every older undo snapshot.
                 foreach (var state in _undo)

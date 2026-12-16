@@ -105,10 +105,9 @@ namespace GameLogic
             _languages = ConfigSystem.Instance.Tables.TbLanguage.DataList;
         }
 
-        protected override void OnRefresh() { base.OnRefresh(); RefreshDisplay(); }
-
         public void RefreshDisplay()
         {
+            if (!Visible) return;
             if (_displayedLanguage != GameModule.Localization.Language) RefreshLanguage();
             RefreshSettings();
         }
@@ -141,12 +140,13 @@ namespace GameLogic
 
         private void RefreshSettings()
         {
-            _textSize.SetValueWithoutNotify((int)SudokuSettingsManager.Data.textSize);
-            _textSize.RefreshShownValue();
+            if (!Visible) return;
+            int size = (int)SudokuSettingsManager.Data.textSize;
+            if (_textSize.value != size) _textSize.SetValueWithoutNotify(size);
             foreach (var toggle in _toggles) toggle.RefreshDisplay();
             int selected = _languages.FindIndex(language => language.LanguageCode.ToString() == SudokuSettingsManager.Data.language);
-            _language.SetValueWithoutNotify(selected < 0 ? 0 : selected);
-            _language.RefreshShownValue();
+            if (selected < 0) selected = 0;
+            if (_language.value != selected) _language.SetValueWithoutNotify(selected);
         }
 
         private void OnLanguageSelected(int index) =>

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using GameLogic.Sudoku;
 using TMPro;
 
@@ -11,10 +10,12 @@ namespace GameLogic
         private TMP_Text _value;
         private UnityEngine.Transform _noteGrid;
         private SudokuNoteItemPool _notePool;
-        private readonly List<NoteItem> _noteItems = new List<NoteItem>(9);
+        private readonly NoteItem[] _noteItems = new NoteItem[9];
         private UIThemeColor _backgroundColor, _valueColor;
         private Action _clicked;
         private SudokuTextSize? _appliedTextSize;
+        private int _shownValue = -1, _noteMask, _highlightMask;
+        private SudokuTextSize _noteSize;
         protected override void ScriptGenerator()
         {
             base.ScriptGenerator();
@@ -34,17 +35,28 @@ namespace GameLogic
         public void Refresh(SudokuSession session, int index, int selected, bool canInteract)
         {
             int value = session.Value(index);
-            int selectedValue = selected >= 0 ? session.Value(selected) : 0;
             var settings = SudokuSettingsManager.Data;
             ApplyTextSize(settings.textSize);
+            if (_shownValue != value)
+            {
+                _shownValue = value;
+                _value.text = value == 0 ? "" : value.ToString();
+            }
+            _valueColor.SetRole(value != 0 && !session.IsCorrect(index, value) ? SudokuThemeRole.Error : session.IsGiven(index) ? SudokuThemeRole.Text : SudokuThemeRole.Accent);
+            RefreshHighlight(session, index, selected);
+            _button.Interactable = canInteract;
+        }
+
+        internal void RefreshHighlight(SudokuSession session, int index, int selected)
+        {
+            int value = session.Value(index);
+            int selectedValue = selected >= 0 ? session.Value(selected) : 0;
+            var settings = SudokuSettingsManager.Data;
             bool related = selected >= 0 && (index / 9 == selected / 9 || index % 9 == selected % 9 || SudokuBoard.Box(index) == SudokuBoard.Box(selected));
             _backgroundColor.SetRole(index == selected ? SudokuThemeRole.SelectedCell :
                 settings.highlightSameNumber && selectedValue != 0 && value == selectedValue ? SudokuThemeRole.Matching :
                 settings.highlightRelated && related ? SudokuThemeRole.RelatedCell : SudokuThemeRole.Surface);
-            _valueColor.SetRole(value != 0 && !session.IsCorrect(index, value) ? SudokuThemeRole.Error : session.IsGiven(index) ? SudokuThemeRole.Text : SudokuThemeRole.Accent);
-            _value.text = value == 0 ? "" : value.ToString();
             RefreshNotes(value == 0 ? session.Notes(index) : 0, settings.highlightSameNote ? selectedValue : 0, settings.textSize);
-            _button.Interactable = canInteract;
         }
         private void ApplyTextSize(SudokuTextSize size)
         {
@@ -56,30 +68,30 @@ namespace GameLogic
         }
         private void RefreshNotes(int mask, int highlightDigit, SudokuTextSize size)
         {
-            if (mask == 0)
-            {
-                ReleaseNotes();
-                return;
-            }
-            // 固定九个槽位，避免现有 GridLayoutGroup 在只有一行/一列时重新居中。
-            while (_noteItems.Count < 9)
-            {
-                var item = _notePool.Rent(_noteGrid);
-                item.gameObject.name = "NoteItem" + (_noteItems.Count + 1);
-                _noteItems.Add(item);
-            }
-            for (int i = 0; i < _noteItems.Count; i++)
+            int highlight = mask & (1 << highlightDigit);
+            int changed = (_noteMask ^ mask) | (_highlightMask ^ highlight);
+            if (changed == 0 && (mask == 0 || size == _noteSize)) return;
+            if (size != _noteSize) changed |= mask;
+            _noteMask = mask;
+            _highlightMask = highlight;
+            _noteSize = size;
+            for (int i = 0; i < _noteItems.Length; i++)
             {
                 int digit = i + 1;
-                _noteItems[i].Refresh(digit, (mask & (1 << digit)) != 0, digit == highlightDigit, size);
-                if (!_noteItems[i].Visible) _noteItems[i].Visible = true;
+                int bit = 1 << digit;
+                if ((changed & bit) == 0) continue;
+                if ((mask & bit) == 0)
+                {
+                    _notePool.Return(_noteItems[i]);
+                    _noteItems[i] = null;
+                    continue;
+                }
+                var item = _noteItems[i] ??= _notePool.Rent(_noteGrid, digit);
+                item.Refresh(digit == highlightDigit, size);
+                if (!item.Visible) item.Visible = true;
             }
         }
-        private void ReleaseNotes()
-        {
-            foreach (var item in _noteItems) _notePool.Return(item);
-            _noteItems.Clear();
-        }
+        private void ReleaseNotes() => RefreshNotes(0, 0, _noteSize);
         protected override void OnClose()
         {
             ReleaseNotes();

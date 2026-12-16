@@ -232,9 +232,7 @@ namespace GameLogic.Sudoku
                 wins += game.Statistics.Get((SudokuDifficulty)difficulty).won;
             if (wins < AdIds.InterstitialUnlockWins) return;
 
-            game.SetAdShowing(true);
-            if (!GameSDK.SDK.TryShowInterstitial(() => game.SetAdShowing(false)))
-                game.SetAdShowing(false);
+            GameSDK.SDK.TryShowInterstitial();
         }
 
         private static async UniTask<UIGuide> ShowFirstInGameGuideAsync(System.Threading.CancellationToken token)
@@ -263,7 +261,7 @@ namespace GameLogic.Sudoku
 
         public static void SaveOnQuit()
         {
-            Current?.SaveGameProgress();
+            Current?.CaptureActiveGame();
             Cache?.FlushOnQuit();
         }
         public static void Release()

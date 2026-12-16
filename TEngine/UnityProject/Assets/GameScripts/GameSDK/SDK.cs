@@ -43,7 +43,12 @@ namespace GameSDK
             _session.Initialize(_sdk);
         }
 
-        internal static void Tick() { AdTelemetry.Tick(); _session.Tick(); }
+        internal static void Tick()
+        {
+            if (_sdk is WXSDK wx) wx.CheckInterstitialTimeout();
+            AdTelemetry.Tick();
+            _session.Tick();
+        }
         public static void RetryLogin() => _session.RetryLogin();
         public static void RetryPendingEvents() => _session.RetryPendingEvents();
         public static string GetOpenId() => OpenId;
@@ -67,7 +72,8 @@ namespace GameSDK
         public static void HideBanner() => _sdk?.HideBanner();
         public static void DestroyBanner() => _sdk?.DestroyBanner();
         public static void PreloadInterstitial(string adId) => _sdk?.PreloadInterstitial(adId);
-        public static bool TryShowInterstitial(Action onFinished) => _sdk?.TryShowInterstitial(onFinished) ?? false;
+        public static bool IsInterstitialShowing => _sdk?.IsInterstitialShowing ?? false;
+        public static bool TryShowInterstitial() => _sdk?.TryShowInterstitial() ?? false;
         public static void DestroyInterstitial() => _sdk?.DestroyInterstitial();
         public static void LoadRecommend() => _sdk?.LoadRecommend();
         public static void ShowRecommend(Func<bool> canShow) => _sdk?.ShowRecommend(canShow);

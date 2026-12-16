@@ -16,7 +16,6 @@ namespace GameLogic.Sudoku
 #else
         private const bool _wxHidden = false;
 #endif
-        private float _saveElapsed;
         private void Awake()
         {
             GameEvent.AddEventListener(EventDefine.SudokuBackRequested, OnBackRequested);
@@ -29,12 +28,7 @@ namespace GameLogic.Sudoku
         private void OnApplicationFocus(bool focused) { _unfocused = !focused; UpdateSuspended(); }
         private void UpdateSuspended() => SudokuPresenter.Current?.SetSuspended(_paused || _unfocused || _wxHidden);
         private void OnApplicationQuit() => SudokuPresenter.SaveOnQuit();
-        private void Update()
-        {
-            _saveElapsed += Time.unscaledDeltaTime;
-            if (_saveElapsed < 30f) return;
-            _saveElapsed = 0; SudokuPresenter.Current?.SaveGameProgress();
-        }
+        private void Update() => SudokuPresenter.Current?.UpdatePendingSave(Time.unscaledDeltaTime);
 #if UNITY_WEBGL && !UNITY_EDITOR
         private void OnWeChatHide(GeneralCallbackResult result) { _wxHidden = true; UpdateSuspended(); }
         private void OnWeChatShow(OnShowListenerResult result) { _wxHidden = false; UpdateSuspended(); }

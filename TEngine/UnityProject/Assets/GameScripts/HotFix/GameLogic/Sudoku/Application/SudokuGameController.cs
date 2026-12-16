@@ -312,6 +312,14 @@ namespace GameLogic.Sudoku
             if (!CanInteract) return false;
             if (cell < 0 || cell >= 81 || Session.IsGiven(cell)) { SetMessage("请选择一个可填写的空格。"); return false; }
             if (Session.IsLocked(cell)) return false;
+            if ((notes && digit != 0) || (digit == 0 && Session.Value(cell) == 0))
+            {
+                if (!Session.SetDigit(cell, digit, notes)) return false;
+                QueueProgressSave();
+                Message = digit == 0 ? "" : "笔记模式：再次输入相同数字可取消标记。";
+                GameEvent.Send(EventDefine.SudokuCellNotesChanged, cell);
+                return true;
+            }
             int d = (int)Session.Difficulty;
             bool nextWasLocked = d < 5 && !Session.IsUnlocked((SudokuDifficulty)(d + 1));
             var completedBefore = Session.CompletedRegions(cell);
@@ -324,14 +332,15 @@ namespace GameLogic.Sudoku
             }
             CompleteGame();
             var newlyCompleted = Session.CompletedRegions(cell) & ~completedBefore;
-            SaveGameProgress();
+            if (Session.IsComplete || IsAwaitingRevive) SaveGameProgress();
+            else QueueProgressSave();
             if (Session.IsComplete && !IsDaily)
             {
                 string message = "通关！当前难度已完成 " + Session.CompletedCount(Session.Difficulty) + " 道不同题。";
                 if (nextWasLocked && Session.IsUnlocked((SudokuDifficulty)(d + 1))) message += "\n已解锁「" + SudokuBoard.DifficultyNames[d + 1] + "」！";
                 SetMessage(message);
             }
-            else SetMessage(Session.HasConflict(cell) ? "红色数字与同行、同列或同宫数字重复。" : notes ? "笔记模式：再次输入相同数字可取消标记。" : "");
+            else SetMessage(Session.HasConflict(cell) ? "红色数字与同行、同列或同宫数字重复。" : "");
             NotifyRegionsCompleted(cell, newlyCompleted);
             return true;
         }
@@ -356,17 +365,21 @@ namespace GameLogic.Sudoku
         public void SelectCell(int index)
         {
             if (!CanInteract || index < 0 || index >= 81) return;
-            SelectedCell = index; GameEvent.Send(EventDefine.SudokuStateChanged);
+            if (SelectedCell == index) return;
+            SelectedCell = index;
+            GameEvent.Send(EventDefine.SudokuSelectionChanged);
         }
         public void ToggleNotes()
         {
             if (!CanInteract) return;
-            NoteMode = !NoteMode; SaveGameProgress(); GameEvent.Send(EventDefine.SudokuStateChanged);
+            NoteMode = !NoteMode;
+            QueueProgressSave();
+            GameEvent.Send(EventDefine.SudokuNoteModeChanged);
         }
         public void Undo()
         {
             if (!CanInteract || !Session.Undo()) return;
-            SaveGameProgress(); SetMessage("");
+            QueueProgressSave(); SetMessage("");
         }
         public void TogglePause()
         {
@@ -383,6 +396,7 @@ namespace GameLogic.Sudoku
         }
         public void SetWindowActive(bool active)
         {
+            if (IsWindowActive == active) return;
             IsWindowActive = active;
             if (!active) SaveGameProgress();
         }
@@ -394,9 +408,10 @@ namespace GameLogic.Sudoku
         }
         public void Tick(float seconds)
         {
-            if (CanInteract && seconds > 0 && !float.IsNaN(seconds) && !float.IsInfinity(seconds))
+            if (CanInteract && !GameSDK.SDK.IsInterstitialShowing && seconds > 0 && !float.IsNaN(seconds) && !float.IsInfinity(seconds))
             {
                 ElapsedSeconds += seconds;
+                _unsavedPlayTime += seconds;
                 if (_statisticsCounted) Statistics.AddTime(Session.Difficulty, seconds);
             }
         }
@@ -506,8 +521,27 @@ namespace GameLogic.Sudoku
             if (regions != SudokuCompletedRegion.None)
                 GameEvent.Send(EventDefine.SudokuRegionsCompleted, this, cell, regions);
         }
+        private float _saveDelay, _unsavedPlayTime;
+
+        private void QueueProgressSave()
+        {
+            // 从首次改动开始计时，连续输入也不会无限推迟保存。
+            if (_saveDelay <= 0) _saveDelay = 0.5f;
+        }
+
+        internal void UpdatePendingSave(float seconds)
+        {
+            if (_saveDelay > 0)
+            {
+                _saveDelay -= seconds;
+                if (_saveDelay <= 0) SaveGameProgress();
+            }
+            else if (_unsavedPlayTime >= 30f) SaveGameProgress();
+        }
+
         public void SaveGameProgress()
         {
+            _saveDelay = _unsavedPlayTime = 0;
             bool dailyWin = IsDaily && _hasActiveGame && Session.IsComplete && !GetDaily(DailyDate).completed;
             CaptureActiveGame();
             bool trophiesChanged = dailyWin ? Trophies.RefreshAwards(DailyDate, RoundId) : Trophies.RefreshAwards();
@@ -515,7 +549,7 @@ namespace GameLogic.Sudoku
             if (trophiesChanged) GameEvent.Send(EventDefine.SudokuTrophiesChanged);
         }
 
-        private void CaptureActiveGame()
+        internal void CaptureActiveGame()
         {
             if (!_hasActiveGame) return;
             var data = Session.Capture();
@@ -530,7 +564,7 @@ namespace GameLogic.Sudoku
                 var record = _daily[SudokuDailyRules.DateKey(DailyDate)];
                 record.game = data;
                 record.completed |= Session.IsComplete;
-                record.progressPercent = Session.ProgressPercent;
+                record.progressPercent = data.progressPercent;
             }
             else
             {

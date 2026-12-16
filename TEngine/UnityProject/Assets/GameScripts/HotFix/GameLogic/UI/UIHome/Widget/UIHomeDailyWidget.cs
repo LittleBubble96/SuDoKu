@@ -95,13 +95,31 @@ namespace GameLogic
             AddUIEvent(LocalizationModule.Event_LanguageChanged, RefreshDisplay);
         }
 
-        protected override void OnRefresh() { base.OnRefresh(); RefreshDisplay(); }
-
         public void SelectDate(DateTime date)
         {
-            if (!SudokuDailyRules.CanStart(date, SudokuPresenter.Current.Today)) return;
+            var game = SudokuPresenter.Current;
+            if (!SudokuDailyRules.CanStart(date, game.Today)) return;
+            if (_lastToday != game.Today || ViewedMonth != SudokuDailyRules.Month(date))
+            {
+                RefreshDisplayForDate(date);
+                return;
+            }
+            if (date.Date == SelectedDate) return;
+            var previous = SelectedDate;
             SelectedDate = date.Date;
-            ViewedMonth = SudokuDailyRules.Month(date);
+            int offset = SudokuDailyRules.MondayOffset(ViewedMonth);
+            _days[offset + previous.Day - 1].Refresh(previous, true, _lastToday, SelectedDate, game.GetDaily(previous), SelectDate);
+            _days[offset + SelectedDate.Day - 1].Refresh(SelectedDate, true, _lastToday, SelectedDate, game.GetDaily(SelectedDate), SelectDate);
+            RefreshDetails(game);
+        }
+
+        internal void RefreshDisplayForDate(DateTime? date)
+        {
+            if (date.HasValue && SudokuDailyRules.CanStart(date.Value, SudokuPresenter.Current.Today))
+            {
+                SelectedDate = date.Value.Date;
+                ViewedMonth = SudokuDailyRules.Month(SelectedDate);
+            }
             RefreshDisplay();
         }
 
@@ -118,12 +136,11 @@ namespace GameLogic
 
         public void RefreshDisplay()
         {
+            if (!Visible) return;
             var game = SudokuPresenter.Current;
             if (game == null || _days.Count != CalendarDays) return;
             _lastToday = game.Today;
             game.RefreshDailyCalendar();
-            var record = game.GetDaily(SelectedDate);
-            bool completed = record?.completed == true;
             _month.text = string.Format(LocalizationHelper.GetLocalText(LanguageKey.daily_calendar_month), ViewedMonth.Year, ViewedMonth.Month);
             for (int i = 0; i < _weekdayLabels.Length; i++)
                 _weekdayLabels[i].text = LocalizationHelper.GetLocalText(Weekdays[i]);
@@ -134,6 +151,14 @@ namespace GameLogic
                 var date = first.AddDays(i);
                 _days[i].Refresh(date, date.Month == ViewedMonth.Month && date.Year == ViewedMonth.Year, _lastToday, SelectedDate, game.GetDaily(date), SelectDate);
             }
+            RefreshDetails(game);
+            RefreshMonth(game);
+        }
+
+        private void RefreshDetails(SudokuGameController game)
+        {
+            var record = game.GetDaily(SelectedDate);
+            bool completed = record?.completed == true;
             _info.text = string.Format(LocalizationHelper.GetLocalText(LanguageKey.daily_selected_date),
                 SelectedDate.Month, SelectedDate.Day);
             _status.text = completed ? LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_complete) : record == null ? "0%" :
@@ -144,7 +169,11 @@ namespace GameLogic
             else if (record != null)
                 startKey = SelectedDate == _lastToday ? LanguageKey.daily_continue_today : LanguageKey.continue_btn;
             _startLabel.text = LocalizationHelper.GetLocalText(startKey);
-            _start.Interactable = !_opening && !SudokuPresenter.IsNavigating && game.CanOpenDaily(SelectedDate);
+            _start.Interactable = !_opening && game.CanOpenDaily(SelectedDate);
+        }
+
+        private void RefreshMonth(SudokuGameController game)
+        {
             _previous.Interactable = ViewedMonth > SudokuDailyRules.FirstDate;
             _next.Interactable = ViewedMonth < SudokuDailyRules.Month(_lastToday);
             var trophy = game.Trophies.GetForMonth(ViewedMonth.Year, ViewedMonth.Month);
@@ -211,12 +240,12 @@ namespace GameLogic
 
         private async UniTaskVoid StartAsync()
         {
-            if (_opening) return;
+            if (_opening || SudokuPresenter.IsNavigating) return;
             _opening = true;
-            RefreshDisplay();
+            _start.Interactable = false;
             try { await SudokuPresenter.StartDailyChallengeAsync(SelectedDate); }
             catch (Exception error) { Debug.LogException(error); }
-            finally { _opening = false; if (OwnerWindow.IsOpen) RefreshDisplay(); }
+            finally { _opening = false; if (OwnerWindow.IsOpen && Visible) RefreshDetails(SudokuPresenter.Current); }
         }
 
         private async UniTaskVoid OpenTrophiesAsync()

@@ -124,8 +124,6 @@ namespace GameLogic
             AddUIEvent(LocalizationModule.Event_LanguageChanged, RefreshDisplay);
         }
 
-        protected override void OnRefresh() { base.OnRefresh(); RefreshDisplay(); }
-
         public void SelectDifficulty(SudokuDifficulty difficulty)
         {
             if (SelectedDifficulty == difficulty && _positioned) return;
@@ -136,6 +134,7 @@ namespace GameLogic
 
         public void RefreshDisplay()
         {
+            if (!Visible) return;
             if (_tabs.Count != 6 || _rows.Count != RowKeys.Length) return;
             _title.text = LocalizationHelper.GetLocalText(LanguageKey.statistics_title);
             for (int i = 0; i < _tabs.Count; i++) _tabs[i].RefreshDisplay(SelectedDifficulty);
@@ -170,8 +169,7 @@ namespace GameLogic
         protected override void OnSetVisible(bool visible)
         {
             base.OnSetVisible(visible);
-            if (visible) RefreshDisplay();
-            else StopSlide();
+            if (!visible) StopSlide();
         }
 
         protected override void OnClose() { StopSlide(); base.OnClose(); }

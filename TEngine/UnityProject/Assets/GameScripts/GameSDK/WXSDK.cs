@@ -10,7 +10,9 @@ namespace GameSDK
         private WXInterstitialAd _interstitial;
         private string _interstitialId;
         private bool _interstitialReady;
-        private Action _interstitialFinished;
+        private const double ShowTimeoutSeconds = 15, CloseTimeoutSeconds = 60;
+        private double _interstitialDeadline;
+        public bool IsInterstitialShowing { get; private set; }
         private AdTelemetry.Attempt _interstitialTelemetry;
         private bool _bannerErrorReported;
         private WXBannerAd _banner;
@@ -256,68 +258,83 @@ namespace GameSDK
 
         private void OnInterstitialLoaded(WXADLoadResponse _) => _interstitialReady = true;
 
-        public bool TryShowInterstitial(Action onFinished)
+        public bool TryShowInterstitial()
         {
-            if (!_interstitialReady || _interstitialFinished != null) return false;
+            if (!_interstitialReady || _interstitial == null || _interstitialTelemetry != null) return false;
             _interstitialReady = false;
-            _interstitialFinished = onFinished;
             var ad = _interstitial;
-            var telemetry = _interstitialTelemetry = new AdTelemetry.Attempt("interstitial_ad", _interstitialId, "board_interstitial");
+            var attempt = _interstitialTelemetry = new AdTelemetry.Attempt("interstitial_ad", _interstitialId, "board_interstitial");
+            _interstitialDeadline = UnityEngine.Time.realtimeSinceStartupAsDouble + ShowTimeoutSeconds;
             try
             {
-                ad.Show(_ => telemetry.Shown(), error =>
+                ad.Show(_ =>
                 {
-                    if (ReferenceEquals(_interstitial, ad) && ReferenceEquals(_interstitialTelemetry, telemetry))
+                    if (_interstitialTelemetry != attempt || IsInterstitialShowing) return;
+                    IsInterstitialShowing = true;
+                    _interstitialDeadline = UnityEngine.Time.realtimeSinceStartupAsDouble + CloseTimeoutSeconds;
+                    attempt.Shown();
+                }, error =>
+                {
+                    if (_interstitialTelemetry == attempt)
                         OnInterstitialError(new WXADErrorResponse { errMsg = error.errMsg });
                 });
                 return true;
             }
             catch (Exception error)
             {
+                if (_interstitialTelemetry == attempt) FinishInterstitial("failed", "sdk_error");
                 Log.Warning($"[Interstitial] show failed: {error.Message}");
-                _interstitialTelemetry?.Finish("failed", "sdk_error");
-                FinishInterstitial();
                 return false;
             }
+        }
+
+        internal void CheckInterstitialTimeout()
+        {
+            if (_interstitialTelemetry == null || UnityEngine.Time.realtimeSinceStartupAsDouble < _interstitialDeadline) return;
+            var reason = IsInterstitialShowing ? "close_timeout" : "show_timeout";
+            FinishInterstitial("failed", reason);
+            // 超时后换一个广告实例，避免旧实例的关闭事件结束下一次展示。
+            var id = _interstitialId;
+            DestroyInterstitial();
+            PreloadInterstitial(id);
         }
 
         private void OnInterstitialError(WXADErrorResponse error)
         {
             _interstitialReady = false;
-            _interstitialTelemetry?.Finish("failed", "sdk_error");
+            FinishInterstitial("failed", "sdk_error");
             Log.Warning($"[Interstitial] {error.errCode}: {error.errMsg}");
-            FinishInterstitial();
         }
 
-        private void OnInterstitialClosed()
-        {
-            _interstitialTelemetry?.Finish("closed");
-            FinishInterstitial();
-        }
+        private void OnInterstitialClosed() => FinishInterstitial("closed");
 
-        private void FinishInterstitial()
+        private void FinishInterstitial(string result, string reason = null)
         {
+            var attempt = _interstitialTelemetry;
             _interstitialTelemetry = null;
-            var finished = _interstitialFinished;
-            _interstitialFinished = null;
-            finished?.Invoke();
+            IsInterstitialShowing = false;
+            attempt?.Finish(result, reason);
         }
 
         public void DestroyInterstitial()
         {
-            _interstitialTelemetry?.Finish("failed", "destroy");
+            FinishInterstitial("failed", "destroy");
             var ad = _interstitial;
             _interstitial = null;
             _interstitialId = null;
             _interstitialReady = false;
-            if (ad != null)
+            if (ad == null) return;
+            try
             {
                 ad.OffLoad(OnInterstitialLoaded);
                 ad.OffClose(OnInterstitialClosed);
                 ad.OffError(OnInterstitialError);
                 ad.Destroy();
             }
-            FinishInterstitial();
+            catch (Exception error)
+            {
+                Log.Warning($"[Interstitial] destroy failed: {error.Message}");
+            }
         }
 
         private const string PlayerPrefsOpenIdKey = "WX_openid";

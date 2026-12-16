@@ -74,13 +74,14 @@ namespace GameSDK
         private bool _interstitialReady;
         public void PreloadInterstitial(string adId) => _interstitialReady = !string.IsNullOrWhiteSpace(adId);
 
-        public bool TryShowInterstitial(System.Action onFinished)
+        public bool IsInterstitialShowing => false;
+
+        public bool TryShowInterstitial()
         {
             if (!_interstitialReady) return false;
             var telemetry = new AdTelemetry.Attempt("interstitial_ad", "editor", "board_interstitial");
             telemetry.Shown(); telemetry.Finish("closed");
             Log.Info("[Interstitial] Editor preview, closed");
-            onFinished?.Invoke();
             return true;
         }
 

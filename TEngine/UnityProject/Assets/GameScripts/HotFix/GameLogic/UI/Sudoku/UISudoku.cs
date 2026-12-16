@@ -38,6 +38,8 @@ namespace GameLogic
         private UnityEngine.UI.Image _pauseIcon;
         private Sprite _pauseSprite, _playSprite;
         private bool _loadingPlayIcon, _destroyed;
+        private readonly int[] _remaining = new int[10];
+        private bool _canEdit;
         private readonly List<SudokuNumberWidget> _numbers = new List<SudokuNumberWidget>(9);
         private long _displaySecond = -1;
         private bool _bannerRequested;
@@ -109,6 +111,9 @@ namespace GameLogic
         {
             base.RegisterEvent();
             AddUIEvent(EventDefine.SudokuStateChanged, RefreshState);
+            AddUIEvent(EventDefine.SudokuSelectionChanged, RefreshSelection);
+            AddUIEvent(EventDefine.SudokuNoteModeChanged, RefreshNoteMode);
+            AddUIEvent<int>(EventDefine.SudokuCellNotesChanged, RefreshCellNotes);
             AddUIEvent(LocalizationModule.Event_LanguageChanged, RefreshLanguage);
         }
         protected override void OnCreate()
@@ -310,25 +315,59 @@ namespace GameLogic
             _level.text = _game.IsDaily ? string.Format(LocalizationHelper.GetLocalText(LanguageKey.daily_selected_date),
                 _game.DailyDate.Month, _game.DailyDate.Day) : SudokuUIFormatting.Difficulty(Session.Difficulty);
             int filled = 0;
-            for (int i = 0; i < 81; i++) if (Session.Value(i) != 0) filled++;
+            for (int digit = 1; digit <= 9; digit++) _remaining[digit] = 9;
+            for (int i = 0; i < 81; i++)
+            {
+                int value = Session.Value(i);
+                if (value == 0) continue;
+                filled++;
+                if (Session.IsCorrect(i, value)) _remaining[value]--;
+            }
             _progress.text = Session.IsComplete ? LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_complete) : string.Format(LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_progress), filled);
             _error.text = string.Format(LocalizationHelper.GetLocalText(LanguageKey.sudoku_ui_errors), _game.MistakeCount, _game.MistakeLimit);
 
             _board.Refresh(_game);
-            bool canEdit = _game.CanInteract && _game.SelectedCell >= 0 && !Session.IsGiven(_game.SelectedCell);
+            _canEdit = CanEditSelection;
             for (int i = 0; i < _numbers.Count; i++)
-                _numbers[i].RefreshDisplay(canEdit, Session.RemainingCount(i + 1), SudokuSettingsManager.Data);
+                _numbers[i].RefreshDisplay(_canEdit, _remaining[i + 1], SudokuSettingsManager.Data);
             _undo.Interactable = _game.CanInteract && Session.CanUndo;
-            _clear.Interactable = canEdit;
+            _clear.Interactable = _canEdit;
             _notes.Interactable = _game.CanInteract;
             _pause.Interactable = !Session.IsComplete && !_game.IsAwaitingRevive && !_game.IsAdShowing;
-            _noteState.text = LocalizationHelper.GetLocalText(_game.NoteMode ? LanguageKey.sudoku_ui_on : LanguageKey.sudoku_ui_off);
-            _noteStateColor.SetRole(_game.NoteMode ? SudokuThemeRole.Accent : SudokuThemeRole.MutedText);
+            RefreshNoteMode();
             RefreshPauseIcon();
             _hint.RefreshDisplay();
             _allNotes.RefreshDisplay();
             RefreshTime();
         }
+        private bool CanEditSelection => _game.CanInteract && _game.SelectedCell >= 0 && !Session.IsGiven(_game.SelectedCell);
+
+        private void RefreshSelection()
+        {
+            if (_game == null || !IsBoardReady) return;
+            _board.RefreshSelection();
+            if (_canEdit == CanEditSelection) return;
+            _canEdit = CanEditSelection;
+            _clear.Interactable = _canEdit;
+            for (int i = 0; i < _numbers.Count; i++)
+                _numbers[i].SetInteractable(_canEdit && _remaining[i + 1] > 0);
+        }
+
+        private void RefreshCellNotes(int cell)
+        {
+            if (_game == null || !IsBoardReady) return;
+            _board.RefreshCellNotes(cell);
+            _undo.Interactable = _game.CanInteract && Session.CanUndo;
+            _allNotes.RefreshDisplay();
+        }
+
+        private void RefreshNoteMode()
+        {
+            if (_game == null) return;
+            _noteState.text = LocalizationHelper.GetLocalText(_game.NoteMode ? LanguageKey.sudoku_ui_on : LanguageKey.sudoku_ui_off);
+            _noteStateColor.SetRole(_game.NoteMode ? SudokuThemeRole.Accent : SudokuThemeRole.MutedText);
+        }
+
         private void RefreshPauseIcon()
         {
             if (_pauseIcon != null)

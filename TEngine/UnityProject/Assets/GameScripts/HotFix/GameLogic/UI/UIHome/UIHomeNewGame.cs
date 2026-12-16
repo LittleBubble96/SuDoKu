@@ -98,7 +98,7 @@ namespace GameLogic
                 }
             _start.Interactable = _game.Session.IsUnlocked(SelectedDifficulty) && !SudokuPresenter.IsNavigating;
             for (int i = 0; i < _items.Count; i++)
-                _items[i].RefreshDisplay(_game.Session, SelectedDifficulty);
+                _items[i].RefreshDisplay(_game, SelectedDifficulty);
         }
 
         private async UniTaskVoid StartGameAsync()

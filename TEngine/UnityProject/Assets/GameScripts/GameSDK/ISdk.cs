@@ -22,7 +22,8 @@
         void DestroyBanner();
 
         void PreloadInterstitial(string adId);
-        bool TryShowInterstitial(System.Action onFinished);
+        bool IsInterstitialShowing { get; }
+        bool TryShowInterstitial();
         void DestroyInterstitial();
 
         void LoadRecommend();
